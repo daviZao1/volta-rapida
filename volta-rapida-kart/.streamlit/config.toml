@@ -1,0 +1,18 @@
+# Tema do Volta Rápida (combina com ui/theme.py)
+[theme]
+base = "dark"
+primaryColor = "#C8F31D"
+backgroundColor = "#0B0D10"
+secondaryBackgroundColor = "#12151A"
+textColor = "#ECEFF3"
+
+[browser]
+gatherUsageStats = false
+
+[server]
+# serve a pasta static/ (plotly.js local para o mapa funcionar sem internet)
+enableStaticServing = true
+
+# CSV do MyChron (vídeo GoPro desligado por enquanto: ENABLE_CAMERA em config/settings.py)
+maxUploadSize = 200
+

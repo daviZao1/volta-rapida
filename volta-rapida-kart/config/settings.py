@@ -1,0 +1,12 @@
+"""
+Parâmetros ajustáveis do app. Mude aqui, não no meio do código.
+"""
+# --- Separação e classificação de voltas (Etapa 2) ---
+COMPARE_WINDOW_S = 1.0      # só comparamos voltas até 1 s da melhor; acima disso algo anormal aconteceu
+SLOW_LAP_FACTOR = 1.07      # volta > 107% da melhor = muito lenta: serve só para registrar ajuste/calibragem
+STOP_SPEED_KMH = 5.0        # abaixo disso o kart é considerado parado
+PIT_STOP_MIN_S = 3.0        # parado por mais que isso no meio da sessão = parada no box
+DIST_TOLERANCE = 0.03       # volta com distância 3% diferente da mediana = anomalia
+
+# Câmera (GoPro / vídeo onboard): código pronto, desligado por enquanto.
+ENABLE_CAMERA = False
