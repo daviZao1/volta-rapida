@@ -1,8 +1,0 @@
-__pycache__/
-*.pyc
-.pytest_cache/
-static/
-data/videos/
-data/notes/
-config/column_map.json
-.streamlit/secrets.toml
