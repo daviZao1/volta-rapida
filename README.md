@@ -41,6 +41,11 @@ Deve terminar com "passed".
 - **MyChron (CSV do Race Studio)** — análise completa (velocidade, RPM, GPS, frenagem).
 - **Minhas sessões** — todo arquivo aberto fica guardado (`data/library/`) para reabrir e comparar.
 
+## Contas e planos
+- 2 análises grátis ao criar a conta; depois pacotes de 5, 10 ou 15 análises ou planos semanal, mensal e anual (`config/plans.py`).
+- Reabrir uma sessão já analisada não gasta análise; os exemplos são livres.
+- `ACCESS_MODE` em `config/settings.py` (ou nos Secrets): `off`, `local` (teste) ou `supabase` (produção, `infra/supabase/schema.sql`).
+
 ## Telas
 - **Resumo** — melhor volta, volta ideal, meta da próxima sessão, nota de consistência (0–100),
   foco da sessão, "faça estas 3 coisas", mapa de foco (trabalhar / repetir igual / manter) e relatório de 1 página

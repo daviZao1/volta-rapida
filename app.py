@@ -23,13 +23,15 @@ from core.importer import load_session
 from ui import theme as T
 from ui.components import brand, fmt_date, fmt_lap, html, n
 from core import library
+from core.access import file_hash as access_file_hash, telemetry_hash
+from ui import account
 from ui.context import build_ctx
 from ui.loaders import load_csv
 from ui.pages import coach, compare_simple, extras, file_page, home, laps_simple
 from ui.video_server import ensure_server, video_sources
 from viz.track_map import ensure_plotly_js
 
-st.set_page_config(page_title="Volta Rápida", page_icon="⏱️", layout="wide", initial_sidebar_state="auto")
+st.set_page_config(page_title="Volta Rápida", page_icon="⏱️", layout="wide", initial_sidebar_state="collapsed")
 html(T.css())
 ensure_plotly_js()  # plotly.js local: o mapa funciona sem internet
 
@@ -63,13 +65,6 @@ def _gopro_from_browser(tel: dict, track_name: str):
     with st.spinner("Montando as voltas pelo GPS…"):
         session = session_from_telemetry(telemetry_from_browser(tel), name, track_name or None)
     st.session_state["_gopro_cache"] = (stamp, session, name)
-    if not tel.get("exemplo"):
-        try:
-            laps = build_laps(session)
-            library.add(json.dumps(tel, separators=(",", ":")).encode(), Path(name).stem + ".gopro.json",
-                        session, laps, best_lap(laps), source="GoPro")
-        except Exception:
-            pass
     return session, name
 
 
@@ -79,18 +74,32 @@ def _video_files() -> list[Path]:
                   key=lambda p: chapter_order(str(p)))
 
 
-# ---------------------------------------------------------------- barra lateral
-with st.sidebar:
-    html(brand())
+# ---------------------------------------------------------------- topo
+# Sem menu lateral: tudo na página (no celular o menu lateral fica escondido e ninguém acha).
+with st.container(key="topbar"):
+    top_l, top_r = st.columns([3, 1.3], vertical_alignment="center")
+    with top_l:
+        html(brand())
+    with top_r:
+        with st.popover(account.button_label(), width="stretch"):
+            account.account_box()
+
+panel = st.expander("➕  Nova sessão · vídeo da GoPro ou CSV do MyChron",
+                    expanded=not st.session_state.get("_seen_session", False))
+with panel:
     kinds = (["GoPro (vídeo)"] if cfg.ENABLE_GOPRO else []) + ["MyChron (CSV)", "Minhas sessões"]
-    kind = st.radio("Fonte dos dados", kinds, horizontal=True, key="fonte")
+    kind = st.radio("Fonte dos dados", kinds, horizontal=True, key="fonte", label_visibility="collapsed")
 
 source, name, chapters = None, None, None
+tel_in = None          # telemetria GoPro (para o hash da análise e a biblioteca)
+free_example = False   # exemplos nunca gastam análise
 if kind == "Minhas sessões":
-    with st.sidebar:
-        lib = library.entries()
-        if not lib:
-            st.caption("Nenhuma sessão guardada ainda. Cada CSV que você abrir fica guardado aqui.")
+    with panel:
+        lib = library.entries(account.owner_id() if account.store() else None)
+        if account.store() and not account.user():
+            st.caption("Entre na sua conta (botão no canto superior direito) para ver as suas sessões.")
+        elif not lib:
+            st.caption("Nenhuma sessão guardada ainda. Cada arquivo que você abrir fica guardado aqui.")
         else:
             def _lbl(fid):
                 e = next(x for x in lib if x["id"] == fid)
@@ -102,41 +111,51 @@ if kind == "Minhas sessões":
             if p and p.exists():
                 e = next(x for x in lib if x["id"] == fid)
                 if e["fonte"] == "GoPro":
-                    tel = json.loads(p.read_bytes())
-                    tel["stamp"] = f"lib:{fid}"
-                    session, name = _gopro_from_browser(tel, "")
+                    tel_in = json.loads(p.read_bytes())
+                    tel_in["stamp"] = f"lib:{fid}"
+                    session, name = _gopro_from_browser(tel_in, "")
                     source = "gopro"
                 else:
                     source, name = p.read_bytes(), e["arquivo"]
 elif kind == "MyChron (CSV)":
-    with st.sidebar:
-        upload = st.file_uploader("CSV do Race Studio", type=["csv"])
-        sample = st.selectbox("…ou um arquivo de exemplo", ["—"] + [p.name for p in SAMPLES],
-                              index=1 if SAMPLES else 0)
+    with panel:
+        c1, c2 = st.columns([1.4, 1])
+        upload = c1.file_uploader("CSV exportado do Race Studio", type=["csv"])
+        sample = c2.selectbox("…ou um exemplo", ["—"] + [p.name for p in SAMPLES], index=1 if SAMPLES else 0)
     if upload is not None:
         source, name = upload.getvalue(), upload.name
     elif sample != "—":
         source, name = Path("data/samples") / sample, sample
+        free_example = True
 else:  # GoPro: a telemetria é lida no navegador; o vídeo não é enviado
-    with st.sidebar:
-        tel = gopro_reader(key="gopro_reader")
+    with panel:
+        c1, c2 = st.columns([1.4, 1])
+        with c1:
+            tel = gopro_reader(key="gopro_reader")
         if tel is not None and tel.get("stamp") != st.session_state.get("_gopro_seen"):
             st.session_state["_gopro_seen"] = tel.get("stamp")
             st.session_state["gopro_demo"] = False      # arquivo novo: sai do exemplo
         st.session_state.setdefault("gopro_demo", tel is None)
-        demo = st.checkbox("…ou ver o exemplo GoPro (simulado)", key="gopro_demo",
-                           help="3 voltas em Guapimirim geradas a partir de um MyChron, no formato de uma HERO10.")
-        track_in = st.text_input("Nome da pista (opcional)", key="pista_nome",
-                                 help="Em branco: reconhece a pista pelo GPS, se ela já foi analisada antes.")
+        with c2:
+            demo = st.checkbox("Ver o exemplo GoPro (simulado)", key="gopro_demo",
+                               help="9 voltas em Guapimirim geradas a partir de um MyChron, no formato de uma HERO10.")
+            track_in = st.text_input("Nome da pista (opcional)", key="pista_nome",
+                                     help="Em branco: reconhece a pista pelo GPS, se ela já foi analisada antes.")
+            html('<div class="vr-sub">Como tirar o vídeo certo: cartão da câmera › pasta DCIM › arquivo '
+                 '<b>GX01….MP4</b>. GPS ligado em Preferências › Regional › GPS.</div>')
     if tel is not None and not demo:
         session, name = _gopro_from_browser(tel, track_in.strip())
-        source = "gopro"
+        source, tel_in = "gopro", tel
     elif demo:
         session, name = _gopro_from_browser(_gopro_demo(), track_in.strip())
-        source = "gopro"
+        source, free_example = "gopro", True
 
 if source is None:
-    st.info("Abra o menu (botão » no canto superior esquerdo) e escolha o vídeo da GoPro ou o CSV do MyChron.")
+    html(f"""<div class="vr-welcome"><div class="vr-eyebrow" style="color:{T.LIME}">Comece aqui</div>
+      <div class="h">Descubra onde você perde tempo em cada curva</div>
+      <div class="vr-steps"><div><b>1</b>Grave com a GoPro (GPS ligado) ou exporte o CSV do MyChron</div>
+      <div><b>2</b>Envie em <i>Nova sessão</i>, acima</div>
+      <div><b>3</b>Veja as 3 coisas que mais vão baixar o seu tempo</div></div></div>""")
     st.stop()
 
 if source != "gopro":
@@ -144,65 +163,55 @@ if source != "gopro":
     session = _load(source, name, tuple(override.items()) if override else None)
 meta = session.metadata
 
-with st.sidebar:
-    html(f"""<div class="vr-card" style="margin-top:8px">
-      <div class="vr-eyebrow">Sessão</div>
-      <div style="font-family:{T.FONT_HEAD};font-size:22px;font-weight:700;font-style:italic">{meta.session or name}</div>
-      <div class="mono c-muted" style="font-size:12px">{fmt_date(meta.date, meta.time)}</div>
-      <div class="mono c-muted" style="font-size:12px;margin-top:6px">{meta.racer or ''}</div></div>""")
-
 if session.has_errors:
     st.error("O arquivo tem erros e não pode ser analisado. Veja os detalhes abaixo.")
     file_page.render(session)
     st.stop()
 
+# ---------------------------------------------------------------- trava de análises
+# Arquivo novo gasta 1 análise (reabrir não gasta). Exemplos são livres.
+if not free_example:
+    raw = (json.dumps(tel_in, separators=(",", ":")).encode() if tel_in is not None
+           else (source if isinstance(source, bytes) else source.read_bytes()))
+    fhash = telemetry_hash(tel_in) if tel_in is not None else access_file_hash(raw)
+    label = f"{meta.session or name} · {fmt_date(meta.date, meta.time)}"
+    if not account.gate(fhash, label):
+        st.stop()
+    if st.session_state.get("_lib_last") != (fhash, account.owner_id()):
+        try:  # guarda em Minhas sessões (uma vez por arquivo e por conta)
+            laps0 = build_laps(session)
+            fname = Path(name).stem + ".gopro.json" if tel_in is not None else name
+            library.add(raw, fname, session, laps0, best_lap(laps0),
+                        source="GoPro" if tel_in is not None else "MyChron", owner=account.owner_id())
+            st.session_state["_lib_last"] = (fhash, account.owner_id())
+        except Exception:
+            pass
+
 ctx = build_ctx(session, name)
 best = ctx.best
-if source != "gopro" and isinstance(source, (bytes, Path)) and not str(name).startswith(tuple(p.name for p in SAMPLES)):
-    try:  # guarda na biblioteca (uma vez por arquivo)
-        data = source if isinstance(source, bytes) else source.read_bytes()
-        if st.session_state.get("_lib_last") != library.file_id(data):
-            library.add(data, name, session, ctx.laps, best)
-            st.session_state["_lib_last"] = library.file_id(data)
-    except Exception:
-        pass
+st.session_state["_seen_session"] = True
+
+# ---------------------------------------------------------------- faixa da sessão
+is_gopro = meta.raw.get("Source", [""])[0] == "GoPro"
+chips = []
+if best:
+    chips.append(f'<span class="k">Melhor</span><span class="v c-lime">{fmt_lap(best.lap_time_s)}</span>')
+chips.append(f'<span class="k">Voltas</span><span class="v">{len(ctx.comparable)}/{len(ctx.laps)}</span>')
+if is_gopro:
+    q = (meta.raw.get("gps_quality") or [{}])[0] or {}
+    qc = T.LIME if q.get("score", 0) >= 70 else (T.AMBER if q.get("score", 0) >= 50 else T.RED)
+    chips.append(f'<span class="k">GPS</span><span class="v" style="color:{qc}">{q.get("label", "—")}'
+                 f' · {q.get("score", 0)}</span>')
+src_txt = (f"🎥 GoPro · {meta.raw.get('Device', [''])[0]}" if is_gopro else "⏱ MyChron")
+tag = '<span class="vr-tag">EXEMPLO</span>' if free_example else ""
+html(f"""<div class="vr-strip"><div class="who"><div class="t">{meta.session or name} {tag}</div>
+  <div class="s">{src_txt} · {fmt_date(meta.date, meta.time)}</div></div>
+  <div class="chips">{''.join(f'<div class="c">{c}</div>' for c in chips)}</div></div>""")
+if free_example:
+    html('<div class="vr-sub" style="margin:-4px 0 8px">Você está vendo um exemplo. Para analisar a sua sessão, '
+         'abra <b>Nova sessão</b> acima.</div>')
 if chapters:
     ctx.extras["video"] = {"port": ensure_server(), "sources": video_sources(chapters)}
-elif best and cfg.ENABLE_CAMERA:
-    # MyChron + vídeo de câmera (sem telemetria): sincroniza pelo instante em que uma volta cruza a linha
-    with st.sidebar.expander("🎥 Vídeo onboard (opcional)"):
-        vids = _video_files()
-        upv = st.file_uploader("Vídeo da volta", type=["mp4", "mov"], key="onboard_up")
-        if upv is not None:
-            dest = VIDEOS_DIR / upv.name
-            if not dest.exists() or dest.stat().st_size != upv.size:
-                with open(dest, "wb") as f:
-                    f.write(upv.getbuffer())
-            vids = _video_files()
-        vname = st.selectbox("Vídeo", ["—"] + [p.name for p in vids], key="onboard_video")
-        if vname != "—":
-            lap_opts = [l.number for l in ctx.laps if l.status not in ("saida_box", "parcial")]
-            lap_n = st.selectbox("Volta que aparece no vídeo", lap_opts, key="onboard_lap",
-                                 index=lap_opts.index(best.number) if best.number in lap_opts else 0)
-            vsec = st.number_input("Segundo do vídeo em que essa volta cruza a linha", min_value=0.0,
-                                   step=0.1, value=0.0, key="onboard_sec",
-                                   help="Abra o vídeo, pause quando o kart passar na linha de chegada e digite o tempo.")
-            lap = next(l for l in ctx.laps if l.number == lap_n)
-            ctx.extras["video"] = {"port": ensure_server(),
-                                   "sources": [{"path": video_sources([(str(VIDEOS_DIR / vname), 0.0)])[0]["path"],
-                                                "start": lap.start_s - vsec}]}
-            st.caption("O vídeo aparece nas telas Pista e Telemetria, acompanhando o mouse.")
-
-with st.sidebar:
-    if best:
-        html(f"""<div class="vr-card" style="margin-top:10px">
-          <div class="vr-eyebrow">Melhor volta</div>
-          <div class="mono c-lime" style="font-size:30px;font-weight:700">{fmt_lap(best.lap_time_s)}</div>
-          <div class="mono c-muted" style="font-size:12px">V{best.number} · {len(ctx.comparable)} comparáveis de {len(ctx.laps)}</div>
-        </div>""")
-    st.caption(f"Comparáveis = até {cfg.COMPARE_WINDOW_S:g} s da melhor volta.")
-    st.button("⚙ Arquivo e validação", width="stretch",
-              on_click=lambda: st.session_state.update(nav="extras", zona_extras="Arquivo e validação"))
 
 # ---------------------------------------------------------------- navegação
 # Telas principais: só o que o piloto precisa. O resto fica guardado em EXTRAS.

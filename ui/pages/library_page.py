@@ -3,11 +3,12 @@ import pandas as pd
 import streamlit as st
 
 from core import library
+from ui import account
 from ui.components import fmt_date, fmt_lap, html
 
 
 def render(ctx=None):
-    lib = library.entries()
+    lib = library.entries(account.owner_id() if account.store() else None)
     html('<div class="vr-sub">Cada CSV que você abre fica guardado aqui. Para reabrir: menu lateral › '
          '<b>Minhas sessões</b>. Para comparar com outra sessão: aba <b>COMPARAR</b> › Outra sessão.</div>')
     if not lib:

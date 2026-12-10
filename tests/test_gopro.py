@@ -4,11 +4,12 @@ import urllib.request
 from pathlib import Path
 
 import numpy as np
+import pandas as pd
 import pytest
 
 import core.track as track_mod
 from core.compare import lap_profile
-from core.gopro import GoProError, read_gopro
+from core.gopro import GoProError, GoProTelemetry, read_gopro
 from core.gopro_session import load_gopro_session
 from core.importer import load_session
 from core.laps import best_lap, build_laps, finish_line_at
@@ -113,3 +114,59 @@ def test_browser_reader_matches_python(env, tmp_path):
     t_js = [round(l.lap_time_s, 2) for l in build_laps(s_js)]
     t_py = [round(l.lap_time_s, 2) for l in build_laps(s_py)]
     assert t_js == t_py and len(t_js) >= 3
+
+
+REAL = sorted(Path("/tmp/gpmf_src/gpmf-parser/samples").glob("*.mp4"))
+
+
+@pytest.mark.skipif(not REAL, reason="amostras reais da GoPro (gpmf-parser) não baixadas")
+def test_real_gopro_files_both_readers(tmp_path):
+    """Vídeos REAIS da GoPro (HERO5–8, MAX, Fusion): o leitor Python e o do navegador batem ponto a ponto."""
+    import shutil
+    import subprocess
+    if not shutil.which("node"):
+        pytest.skip("node não instalado")
+    from core.gopro_session import telemetry_from_browser
+    runner = tmp_path / "run.js"
+    runner.write_text(NODE_RUNNER)
+    js = ROOT / "ui" / "gopro_reader" / "gpmf.js"
+    with_gps = 0
+    for f in REAL:
+        py = read_gopro(f)
+        out = subprocess.run(["node", str(runner), str(js), str(f)], capture_output=True, text=True, timeout=120)
+        d = json.loads(out.stdout)
+        assert "error" not in d, (f.name, d)
+        tj = telemetry_from_browser(d)
+        assert len(tj.gps) == len(py.gps), f.name
+        if len(py.gps):
+            with_gps += 1
+            assert np.allclose(tj.gps["lat"], py.gps["lat"]) and np.allclose(tj.gps["speed_kmh"], py.gps["speed_kmh"])
+        assert abs(tj.video_duration_s - py.video_duration_s) < 0.2
+    assert with_gps >= 5
+
+
+def test_video_without_gps_time_has_no_fake_date():
+    from core.gopro_session import _utc_to_date
+    from ui.components import fmt_date
+    assert _utc_to_date("") == (None, None) and _utc_to_date("abc") == (None, None)
+    assert _utc_to_date("180124192758.674") == ("01/24/2018", "19:27")
+    assert fmt_date(None, None) == "data não registrada"
+
+
+def test_unnamed_tracks_do_not_share_corners():
+    """Duas pistas sem nome, em lugares diferentes, ganham chaves diferentes (antes ambas viravam 'Pista_GoPro')."""
+    from core.gopro_session import session_from_telemetry
+    from core.track import track_key
+    t = np.arange(0, 120, 0.05)
+    keys = []
+    for lat0 in (-10.0, -30.0):
+        ang = t / 40 * 2 * np.pi
+        gps = pd.DataFrame({"time_s": t, "lat": lat0 + 0.0005 * np.sin(ang), "lon": -50 + 0.0005 * np.cos(ang),
+                            "alt": 0.0, "speed_kmh": 30.0, "fix": 3, "dop": 1.0})
+        tel = GoProTelemetry(source="x", device="HERO", video_duration_s=120, gps=gps,
+                             accl=pd.DataFrame(columns=["time_s", "x", "y", "z"]),
+                             gyro=pd.DataFrame(columns=["time_s", "x", "y", "z"]), gps_kind="GPS5", notes=[], utc="")
+        s = session_from_telemetry(tel, "x")
+        keys.append(track_key(s))
+        assert s.metadata.session == "Pista (GoPro)"
+    assert keys[0] != keys[1] and all(k.startswith("pista_") for k in keys)

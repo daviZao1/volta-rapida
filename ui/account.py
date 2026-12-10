@@ -92,15 +92,30 @@ def login_form(key: str, compact: bool = False, signup_first: bool = False):
                         st.error(str(err))
 
 
-def account_box():
-    """Bloco no menu lateral."""
+def button_label() -> str:
     if store() is None:
+        return "👤 Conta"
+    u = user()
+    if u is None:
+        return "👤 Entrar"
+    try:
+        acc = store().access(u)
+        left = "ilimitado" if acc["unlimited"] else f"{acc['credits']} análise{'s' if acc['credits'] != 1 else ''}"
+    except AccessError:
+        left = ""
+    first = (u.get("name") or u["email"]).split()[0].split("@")[0]
+    return f"👤 {first} · {left}" if left else f"👤 {first}"
+
+
+def account_box():
+    """Conteúdo do botão de conta (canto superior direito)."""
+    if store() is None:
+        st.caption("Contas desligadas neste servidor.")
         return
     u = user()
     if u is None:
-        with st.expander("👤 Entrar ou criar conta", expanded=False):
-            st.caption(f"Conta grátis com {FREE_CREDITS} análises. Os exemplos são livres, sem conta.")
-            login_form("side", compact=True)
+        st.caption(f"Conta grátis com {FREE_CREDITS} análises. Os exemplos são livres, sem conta.")
+        login_form("side", compact=True)
     else:
         try:
             acc = store().access(u)
@@ -121,29 +136,35 @@ def account_box():
         st.caption("🧪 Contas em modo de teste: ficam neste servidor e podem ser apagadas ao reiniciar.")
 
 
+def _plan_card(key: str, pid: str, p: dict):
+    with st.container(key=f"card_plan_{key}_{pid}"):
+        per = (f"{_money(p['price_brl'] / p['credits'])} por análise · não vencem" if p["kind"] == "credits"
+               else f"análises ilimitadas por {p['days']} dias")
+        badge = (f'<div class="vr-eyebrow" style="color:{T.LIME}">{p["badge"]}</div>' if p["badge"]
+                 else '<div class="vr-eyebrow">&nbsp;</div>')
+        html(f"""{badge}<div style="font-family:{T.FONT_HEAD};font-size:24px;font-weight:700;font-style:italic;line-height:1.1">{p['name']}</div>
+          <div class="mono" style="font-size:24px;font-weight:700;color:{T.LIME};margin:6px 0 2px">{_money(p['price_brl'])}</div>
+          <div style="font-size:13px;color:#C9CFD8;min-height:20px">{per}</div>""")
+        link = _secrets().get(f"PAYMENT_LINK_{pid.upper()}")
+        if mode() == "local":
+            if st.button("Ativar (teste)", key=f"buy_{key}_{pid}", width="stretch", disabled=user() is None):
+                store().grant(user(), pid, provider="teste", ref="")
+                st.rerun()
+        elif link and user():
+            st.link_button("Comprar", f"{link}?client_reference_id={user()['id']}", width="stretch")
+        else:
+            st.button("Em breve", key=f"buy_{key}_{pid}", width="stretch", disabled=True)
+
+
 def plans_grid(key: str):
-    """Cartões dos planos. No modo de teste o botão libera na hora; em produção abre o pagamento."""
-    acc = store().access(user()) if user() else None
-    cols = st.columns(len(PLANS))
-    for col, (pid, p) in zip(cols, PLANS.items()):
-        with col.container(key=f"card_plan_{key}_{pid}"):
-            what = (f"{p['credits']} análises · não vencem" if p["kind"] == "credits"
-                    else f"análises ilimitadas · {p['days']} dias")
-            badge = f'<div class="vr-eyebrow" style="color:{T.LIME}">{p["badge"]}</div>' if p["badge"] else \
-                '<div class="vr-eyebrow">&nbsp;</div>'
-            html(f"""{badge}<div style="font-family:{T.FONT_HEAD};font-size:24px;font-weight:700;font-style:italic">{p['name']}</div>
-              <div class="mono" style="font-size:24px;font-weight:700;color:{T.LIME};margin:4px 0">{_money(p['price_brl'])}</div>
-              <div style="font-size:13px;color:#C9CFD8;min-height:36px">{what}</div>""")
-            link = _secrets().get(f"PAYMENT_LINK_{pid.upper()}")
-            if mode() == "local":
-                if st.button("Ativar (teste)", key=f"buy_{key}_{pid}", width="stretch", disabled=user() is None):
-                    store().grant(user(), pid, provider="teste", ref="")
-                    st.rerun()
-            elif link and user():
-                st.link_button("Assinar", f"{link}?client_reference_id={user()['id']}", width="stretch")
-            else:
-                st.button("Em breve", key=f"buy_{key}_{pid}", width="stretch", disabled=True)
-    st.caption("Valores de teste. No app do celular a compra será feita pela App Store / Google Play; "
+    """Pacotes (avulsos) em cima, planos ilimitados embaixo."""
+    for title, kind in (("Pacotes de análises", "credits"), ("Planos ilimitados", "time")):
+        html(f'<div class="vr-eyebrow" style="margin:10px 0 6px">{title}</div>')
+        items = [(pid, p) for pid, p in PLANS.items() if p["kind"] == kind]
+        for col, (pid, p) in zip(st.columns(len(items)), items):
+            with col:
+                _plan_card(key, pid, p)
+    st.caption("Valores em teste. No app do celular a compra será feita pela App Store / Google Play; "
                "no site, por Pix ou cartão.")
 
 

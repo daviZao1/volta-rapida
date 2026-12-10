@@ -5,7 +5,7 @@
 create table if not exists public.entitlements (
   user_id     uuid primary key references auth.users(id) on delete cascade,
   plan        text not null default 'teste',          -- teste | pacote | semanal | mensal | anual
-  credits     int  not null default 3,                -- análises avulsas restantes
+  credits     int  not null default 2,                -- análises avulsas restantes (2 grátis)
   expires_at  timestamptz,                            -- plano por tempo: ilimitado até aqui
   used        int  not null default 0,
   updated_at  timestamptz not null default now()
@@ -39,7 +39,7 @@ create table if not exists public.devices (
   primary key (user_id, device_id)
 );
 
--- conta nova -> 3 análises grátis
+-- conta nova -> 2 análises grátis (default da coluna credits)
 create or replace function public.on_new_user() returns trigger
 language plpgsql security definer set search_path = public as $$
 begin
@@ -86,7 +86,7 @@ begin
   insert into public.purchases (user_id, provider, provider_ref, plan, amount_cents, raw)
   values (p_user, p_provider, p_ref, p_plan, p_amount, p_raw);      -- unique(provider_ref): não libera 2x
   days := case p_plan when 'semanal' then 7 when 'mensal' then 30 when 'anual' then 365 else 0 end;
-  add_credits := case p_plan when 'pacote5' then 5 else 0 end;
+  add_credits := case p_plan when 'pacote5' then 5 when 'pacote10' then 10 when 'pacote15' then 15 else 0 end;
   if days > 0 then
     update public.entitlements set plan = p_plan,
       expires_at = greatest(coalesce(expires_at, now()), now()) + make_interval(days => days), updated_at = now()

@@ -9,28 +9,31 @@ def store(tmp_path):
     return LocalStore(tmp_path / "accounts.json")
 
 
-def test_three_free_then_blocked(store):
+def test_two_free_then_blocked(store):
     u = store.sign_up("piloto@exemplo.com", "senha-forte", "Piloto")
-    assert store.access(u)["credits"] == 3
-    for i in range(3):
+    assert store.access(u)["credits"] == 2
+    for i in range(2):
         assert store.consume(u, f"h{i}")["ok"]
     assert store.consume(u, "h0") == {"ok": True, "free": True}          # reabrir não gasta
-    assert store.consume(u, "h3") == {"ok": False, "reason": "sem_creditos"}
-    assert store.access(u)["used"] == 3
+    assert store.consume(u, "h2") == {"ok": False, "reason": "sem_creditos"}
+    assert store.access(u)["used"] == 2
 
 
 def test_plans(store):
     u = store.sign_up("a@b.com", "12345678")
-    for i in range(3):
+    for i in range(2):
         store.consume(u, f"x{i}")
     store.grant(u, "pacote5")
     assert store.access(u)["credits"] == 5 and store.access(u)["plan"] == "pacote"
+    store.grant(u, "pacote10")
+    store.grant(u, "pacote15")
+    assert store.access(u)["credits"] == 30
     store.grant(u, "mensal")
     acc = store.access(u)
     assert acc["unlimited"] and acc["plan"] == "mensal"
     for i in range(10):
         assert store.consume(u, f"y{i}")["ok"]
-    assert store.access(u)["credits"] == 5                              # ilimitado não gasta o pacote
+    assert store.access(u)["credits"] == 30                             # ilimitado não gasta o pacote
     store.grant(u, "semanal")                                           # soma ao prazo que já existe
     assert (store.access(u)["expires_at"] - acc["expires_at"]).days == 7
 

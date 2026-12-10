@@ -6,7 +6,8 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
 // id do produto na loja -> plano do Volta Rápida (mesmos ids de config/plans.py)
 const PRODUCT_TO_PLAN: Record<string, string> = {
-  "vr.pack5": "pacote5", "vr_pack5": "pacote5", "vr.weekly": "semanal", "vr_weekly": "semanal",
+  "vr.pack5": "pacote5", "vr_pack5": "pacote5", "vr.pack10": "pacote10", "vr_pack10": "pacote10",
+  "vr.pack15": "pacote15", "vr_pack15": "pacote15", "vr.weekly": "semanal", "vr_weekly": "semanal",
   "vr.monthly": "mensal", "vr_monthly": "mensal", "vr.yearly": "anual", "vr_yearly": "anual",
 };
 
