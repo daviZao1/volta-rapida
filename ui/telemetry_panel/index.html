@@ -1,0 +1,186 @@
+<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+*{box-sizing:border-box} html,body{margin:0;overflow:hidden;background:transparent;color:#ECEFF3;font-family:'Barlow','Segoe UI',sans-serif}
+.top{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px}
+.chip{border:1px solid #2a303a;background:#12151A;color:#C9CFD8;border-radius:999px;padding:6px 12px;font:600 13px 'JetBrains Mono',Consolas,monospace;cursor:pointer;min-height:34px}
+.chip.on{border-color:#C8F31D;color:#C8F31D}
+.sep{width:1px;height:22px;background:#2a303a;margin:0 4px}
+.wrap{display:flex;gap:12px}
+.mapbox{flex:0 0 300px;background:#12151A;border:1px solid #252A33;border-radius:12px;position:relative;align-self:flex-start}
+.mapbox canvas{display:block;width:100%}
+.read{padding:8px 10px;border-top:1px solid #252A33;font:13px 'JetBrains Mono',Consolas,monospace}
+.read .r{display:flex;justify-content:space-between;gap:6px;padding:2px 0}
+.dot{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:6px}
+.charts{flex:1;min-width:0;background:#0E1014;border:1px solid #252A33;border-radius:12px;position:relative;touch-action:pan-y;user-select:none;-webkit-user-select:none}
+.charts canvas{display:block;width:100%}
+.hint{color:#8A93A2;font-size:12px;margin-top:6px}
+@media (max-width:760px){.wrap{flex-direction:column}.mapbox{flex:none;width:100%}.mapbox canvas{max-height:230px}}
+</style></head><body>
+<div class="top" id="top"></div>
+<div class="wrap">
+  <div class="mapbox" id="mapbox"><canvas id="map"></canvas><div class="read" id="read"></div></div>
+  <div class="charts" id="charts"><canvas id="cv"></canvas></div>
+</div>
+<div class="hint" id="hint">Passe o mouse ou arraste o dedo no gráfico: o cursor anda em todos os canais e no mapa. Toque numa curva para dar zoom. No PC, arraste com o mouse para dar zoom num trecho; duplo clique volta para a volta inteira.</div>
+<script>
+const send = (type, extra) => window.parent.postMessage(Object.assign({isStreamlitMessage: true, type}, extra), "*");
+let lastH = 0;
+const fitHeight = () => { const h = Math.ceil(document.body.getBoundingClientRect().height) + 4;
+  if (Math.abs(h - lastH) > 2) { lastH = h; send("streamlit:setFrameHeight", {height: h}); } };
+let D = null, sig = "";
+window.addEventListener("message", (e) => {
+  if (!e.data || e.data.type !== "streamlit:render") return;
+  const a = e.data.args.data; const s = a.dist.length + ":" + a.laps.map((l) => l.name + l.delta[l.delta.length - 1]).join("|");
+  if (s !== sig) { sig = s; D = e.data.args.data; init(); } else fitHeight();
+});
+send("streamlit:componentReady", {apiVersion: 1});
+
+const CH = {speed: {t: "Velocidade", u: "km/h", d: 0}, rpm: {t: "RPM", u: "rpm", d: 0},
+            delta: {t: "Diferença", u: "s", d: 3}, glat: {t: "G lateral", u: "g", d: 2}, glon: {t: "G longitudinal", u: "g", d: 2}};
+const fmt = (v, d) => (v == null || isNaN(v)) ? "—" : v.toFixed(d).replace(".", ",");
+let chans = [], x0 = 0, x1 = 1, cur = null, W = 0, H = 0, PH = 0;
+const L = 54, R = 12, T0 = 26, GAP = 10, B = 28;
+const cv = document.getElementById("cv"), ctx = cv.getContext("2d");
+const mp = document.getElementById("map"), mctx = mp.getContext("2d");
+
+function idx(x) { // índice no grid de distância
+  const d = D.dist; let lo = 0, hi = d.length - 1;
+  if (x <= d[0]) return 0; if (x >= d[hi]) return hi;
+  while (hi - lo > 1) { const m = (lo + hi) >> 1; if (d[m] <= x) lo = m; else hi = m; }
+  return (x - d[lo]) < (d[hi] - x) ? lo : hi;
+}
+function init() {
+  chans = ["speed", "rpm", "delta"].filter((c) => D.laps[0][c]);
+  x0 = D.dist[0]; x1 = D.dist[D.dist.length - 1]; cur = null;
+  const top = document.getElementById("top"); top.innerHTML = "";
+  const all = document.createElement("button"); all.className = "chip on"; all.textContent = "Volta inteira";
+  all.onclick = () => { x0 = D.dist[0]; x1 = D.dist[D.dist.length - 1]; mark(all); draw(); }; top.appendChild(all);
+  D.corners.forEach((c) => { const b = document.createElement("button"); b.className = "chip"; b.textContent = c.t;
+    b.onclick = () => { x0 = Math.max(D.dist[0], c.a - 40); x1 = Math.min(D.dist[D.dist.length - 1], c.b + 30);
+      cur = idx(c.apex); mark(b); draw(); }; top.appendChild(b); });
+  const sp = document.createElement("span"); sp.className = "sep"; top.appendChild(sp);
+  Object.keys(CH).forEach((k) => { if (!D.laps[0][k]) return; const b = document.createElement("button");
+    b.className = "chip" + (chans.includes(k) ? " on" : ""); b.textContent = CH[k].t;
+    b.onclick = () => { if (chans.includes(k)) { if (chans.length > 1) chans = chans.filter((c) => c !== k); }
+      else chans = Object.keys(CH).filter((c) => c === k || chans.includes(c));
+      b.classList.toggle("on", chans.includes(k)); size(); }; top.appendChild(b); });
+  prepMap(); size();
+}
+function mark(b) { document.querySelectorAll("#top .chip").forEach((c) => { if (!Object.values(CH).some((v) => v.t === c.textContent)) c.classList.remove("on"); }); b.classList.add("on"); }
+function size() {
+  const box = document.getElementById("charts"); W = box.clientWidth;
+  const narrow = window.innerWidth < 760; PH = narrow ? 150 : (chans.length > 3 ? 150 : 190);
+  H = T0 + chans.length * PH + (chans.length - 1) * GAP + B;
+  const r = window.devicePixelRatio || 1; cv.width = W * r; cv.height = H * r; cv.style.height = H + "px";
+  ctx.setTransform(r, 0, 0, r, 0, 0);
+  const mb = document.getElementById("mapbox"); const mw = mb.clientWidth; const mh = narrow ? Math.min(230, mw * 0.62) : 260;
+  mp.width = mw * r; mp.height = mh * r; mp.style.height = mh + "px"; mctx.setTransform(r, 0, 0, r, 0, 0); MW = mw; MH = mh;
+  draw(); fitHeight();
+}
+const X = (x) => L + (x - x0) / (x1 - x0) * (W - L - R);
+const XI = (px) => x0 + (px - L) / (W - L - R) * (x1 - x0);
+function draw() {
+  if (!D) return; ctx.clearRect(0, 0, W, H);
+  const i0 = idx(x0), i1 = idx(x1);
+  // curvas (topo)
+  ctx.font = "11px JetBrains Mono, monospace"; ctx.textAlign = "center";
+  D.corners.forEach((c) => { if (c.apex < x0 || c.apex > x1) return; const px = X(c.apex);
+    ctx.fillStyle = "#8A93A2"; ctx.fillText(c.t, px, 14);
+    ctx.strokeStyle = "rgba(255,255,255,0.08)"; ctx.setLineDash([2, 4]); ctx.beginPath(); ctx.moveTo(px, 20); ctx.lineTo(px, H - B); ctx.stroke(); ctx.setLineDash([]); });
+  chans.forEach((ch, k) => {
+    const y0 = T0 + k * (PH + GAP), y1 = y0 + PH;
+    let lo = Infinity, hi = -Infinity;
+    D.laps.forEach((lp) => { const a = lp[ch]; for (let i = i0; i <= i1; i++) { const v = a[i]; if (v == null) continue; if (v < lo) lo = v; if (v > hi) hi = v; } });
+    if (ch === "delta") { lo = Math.min(lo, 0); hi = Math.max(hi, 0); }
+    const pad = (hi - lo) * 0.08 || 1; lo -= pad; hi += pad;
+    const Y = (v) => y1 - (v - lo) / (hi - lo) * PH;
+    ctx.fillStyle = "#0B0D10"; ctx.fillRect(L, y0, W - L - R, PH);
+    // grade + escala
+    ctx.strokeStyle = "#1c2028"; ctx.fillStyle = "#6B7482"; ctx.textAlign = "right"; ctx.font = "10.5px JetBrains Mono, monospace";
+    const step = niceStep((hi - lo) / 4);
+    for (let v = Math.ceil(lo / step) * step; v <= hi; v += step) { const y = Y(v);
+      ctx.beginPath(); ctx.moveTo(L, y); ctx.lineTo(W - R, y); ctx.stroke(); ctx.fillText(fmt(v, step < 1 ? (step < 0.1 ? 2 : 1) : 0), L - 6, y + 3); }
+    if (ch === "delta") { ctx.strokeStyle = "#4a515e"; ctx.beginPath(); ctx.moveTo(L, Y(0)); ctx.lineTo(W - R, Y(0)); ctx.stroke(); }
+    ctx.save(); ctx.beginPath(); ctx.rect(L, y0, W - L - R, PH); ctx.clip();
+    for (let n = D.laps.length - 1; n >= 0; n--) { const lp = D.laps[n], a = lp[ch];
+      ctx.strokeStyle = lp.color; ctx.lineWidth = n === 0 ? 2 : 1.6; ctx.beginPath();
+      const s0 = Math.max(0, i0 - 1); let pen = false;
+      for (let i = s0; i <= Math.min(a.length - 1, i1 + 1); i++) { if (a[i] == null) { pen = false; continue; }
+        const px = X(D.dist[i]), py = Y(a[i]); pen ? ctx.lineTo(px, py) : ctx.moveTo(px, py); pen = true; }
+      ctx.stroke(); }
+    ctx.restore();
+    ctx.fillStyle = "#C9CFD8"; ctx.textAlign = "left"; ctx.font = "600 12px Barlow, sans-serif";
+    ctx.fillText(CH[ch].t + " (" + CH[ch].u + ")", L + 8, y0 + 15);
+    // legenda com valores no cursor (estilo Race Studio)
+    if (cur != null) {
+      ctx.font = "12px JetBrains Mono, monospace"; ctx.textAlign = "right";
+      D.laps.forEach((lp, n) => { const v = lp[ch][cur], yy = y0 + 16 + n * 16;
+        const txt = lp.name + "  " + fmt(v, CH[ch].d) + " " + CH[ch].u; const tw = ctx.measureText(txt).width;
+        ctx.fillStyle = "rgba(11,13,16,0.85)"; ctx.fillRect(W - R - tw - 22, yy - 11, tw + 18, 15);
+        ctx.fillStyle = lp.color; ctx.fillRect(W - R - tw - 18, yy - 8, 9, 9);
+        ctx.fillStyle = "#ECEFF3"; ctx.fillText(txt, W - R - 4, yy);
+        ctx.beginPath(); ctx.arc(X(D.dist[cur]), Y(v), 3.5, 0, 7); ctx.fillStyle = lp.color; ctx.fill(); });
+    }
+  });
+  // eixo x
+  ctx.fillStyle = "#6B7482"; ctx.textAlign = "center"; ctx.font = "10.5px JetBrains Mono, monospace";
+  const xs = niceStep((x1 - x0) / 6);
+  for (let v = Math.ceil(x0 / xs) * xs; v <= x1; v += xs) ctx.fillText(Math.round(v) + " m", X(v), H - 10);
+  // cursor
+  if (cur != null && D.dist[cur] >= x0 && D.dist[cur] <= x1) { const px = X(D.dist[cur]);
+    ctx.strokeStyle = "#FFFFFF"; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.moveTo(px, T0); ctx.lineTo(px, H - B); ctx.stroke();
+    ctx.fillStyle = "#FFFFFF"; ctx.font = "600 11px JetBrains Mono, monospace";
+    const lab = Math.round(D.dist[cur]) + " m"; const tw = ctx.measureText(lab).width;
+    ctx.fillStyle = "#ECEFF3"; ctx.fillRect(Math.min(Math.max(px - tw / 2 - 5, L), W - R - tw - 10), H - B + 2, tw + 10, 16);
+    ctx.fillStyle = "#0B0D10"; ctx.textAlign = "center"; ctx.fillText(lab, Math.min(Math.max(px, L + tw / 2 + 5), W - R - tw / 2 - 5), H - B + 14); }
+  if (sel) { ctx.fillStyle = "rgba(200,243,29,0.12)"; ctx.fillRect(Math.min(sel[0], sel[1]), T0, Math.abs(sel[1] - sel[0]), H - T0 - B); }
+  drawMap(); readout();
+}
+function niceStep(r) { const p = Math.pow(10, Math.floor(Math.log10(r || 1))); const n = r / p; return (n < 1.5 ? 1 : n < 3 ? 2 : n < 7 ? 5 : 10) * p; }
+// mapa
+let MW = 300, MH = 260, mx = null;
+function prepMap() {
+  const xs = [], ys = []; D.laps.forEach((lp) => { if (lp.x) { xs.push(...lp.x); ys.push(...lp.y); } });
+  if (!xs.length) { document.getElementById("map").style.display = "none"; mx = null; return; }
+  mx = {minx: Math.min(...xs), maxx: Math.max(...xs), miny: Math.min(...ys), maxy: Math.max(...ys)};
+}
+function MP(x, y) { const pad = 16, s = Math.min((MW - 2 * pad) / (mx.maxx - mx.minx || 1), (MH - 2 * pad) / (mx.maxy - mx.miny || 1));
+  const ox = (MW - (mx.maxx - mx.minx) * s) / 2, oy = (MH - (mx.maxy - mx.miny) * s) / 2;
+  return [ox + (x - mx.minx) * s, MH - (oy + (y - mx.miny) * s)]; }
+function drawMap() {
+  if (!mx) return; mctx.clearRect(0, 0, MW, MH); const lp0 = D.laps[0];
+  mctx.lineWidth = 6; mctx.lineCap = "round"; mctx.lineJoin = "round"; mctx.strokeStyle = "#2a303a"; mctx.beginPath();
+  lp0.x.forEach((x, i) => { const p = MP(x, lp0.y[i]); i ? mctx.lineTo(p[0], p[1]) : mctx.moveTo(p[0], p[1]); }); mctx.stroke();
+  // trecho em zoom
+  const i0 = idx(x0), i1 = idx(x1);
+  if (i1 - i0 < lp0.x.length - 2) { mctx.strokeStyle = "rgba(200,243,29,0.55)"; mctx.beginPath();
+    for (let i = i0; i <= i1; i++) { const p = MP(lp0.x[i], lp0.y[i]); i === i0 ? mctx.moveTo(p[0], p[1]) : mctx.lineTo(p[0], p[1]); } mctx.stroke(); }
+  mctx.fillStyle = "#8A93A2"; mctx.font = "10.5px JetBrains Mono, monospace"; mctx.textAlign = "center";
+  D.corners.forEach((c) => { const i = idx(c.apex), p = MP(lp0.x[i], lp0.y[i]); mctx.fillText(c.t, p[0] + 12, p[1] - 8); });
+  if (cur != null) for (let n = D.laps.length - 1; n >= 0; n--) { const lp = D.laps[n]; if (!lp.x) continue;
+    const p = MP(lp.x[cur], lp.y[cur]); mctx.beginPath(); mctx.arc(p[0], p[1], n === 0 ? 7 : 5.5, 0, 7);
+    mctx.fillStyle = lp.color; mctx.fill(); mctx.lineWidth = 2; mctx.strokeStyle = "#0B0D10"; mctx.stroke(); }
+}
+function readout() {
+  const el = document.getElementById("read");
+  if (cur == null) { el.innerHTML = '<div style="color:#8A93A2">Mova o cursor no gráfico</div>'; return; }
+  let h = '<div class="r"><b>' + Math.round(D.dist[cur]) + ' m</b><span style="color:#8A93A2">' + curCorner() + "</span></div>";
+  D.laps.forEach((lp, n) => { h += '<div class="r"><span><span class="dot" style="background:' + lp.color + '"></span>' + lp.name +
+    "</span><span>" + fmt(lp.speed[cur], 0) + " km/h" + (n ? '  <b style="color:' + (lp.delta[cur] > 0 ? "#EF4E3F" : "#C8F31D") + '">' +
+    (lp.delta[cur] > 0 ? "+" : "") + fmt(lp.delta[cur], 3) + "</b>" : "") + "</span></div>"; });
+  el.innerHTML = h;
+}
+function curCorner() { const x = D.dist[cur]; const c = D.corners.find((c) => x >= c.a && x <= c.b); return c ? c.t : ""; }
+// interação
+const box = document.getElementById("charts"); let sel = null, down = null;
+function px(e) { const r = cv.getBoundingClientRect(); return e.clientX - r.left; }
+box.addEventListener("pointermove", (e) => { const p = px(e); if (p < L || p > W - R) return;
+  cur = idx(XI(p)); if (down != null && e.pointerType === "mouse") sel = [down, p]; draw(); });
+box.addEventListener("pointerdown", (e) => { const p = px(e); cur = idx(XI(p)); if (e.pointerType === "mouse") down = p; draw(); });
+window.addEventListener("pointerup", () => { if (sel && Math.abs(sel[1] - sel[0]) > 12) { const a = XI(Math.min(...sel)), b = XI(Math.max(...sel));
+    x0 = Math.max(D.dist[0], a); x1 = Math.min(D.dist[D.dist.length - 1], b); } sel = null; down = null; draw(); });
+box.addEventListener("dblclick", () => { x0 = D.dist[0]; x1 = D.dist[D.dist.length - 1]; draw(); });
+let lastW = 0;
+new ResizeObserver(() => { const w = document.body.clientWidth; if (D && Math.abs(w - lastW) > 1) { lastW = w; size(); } }).observe(document.body);
+</script></body></html>
