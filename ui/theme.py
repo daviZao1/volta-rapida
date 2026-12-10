@@ -113,6 +113,18 @@ div[class*="st-key-card"] {{ background:{SURFACE}; border:1px solid {BORDER}; bo
 /* ---------- tela RESUMO ---------- */
 .vr-hero-home .lbl0 {{ font-family:{FONT_HEAD}; font-size:13px; letter-spacing:.14em; text-transform:uppercase; color:{MUTED}; margin-bottom:4px; }}
 
+/* ---------- tiles do coach ---------- */
+.vr-tiles {{ display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:12px; margin:4px 0 8px; }}
+.vr-tile {{ background:{SURFACE}; border:1px solid {BORDER}; border-radius:12px; padding:14px 16px; }}
+.vr-tile .lbl0 {{ font-family:{FONT_HEAD}; font-size:13px; letter-spacing:.14em; text-transform:uppercase; color:{MUTED}; }}
+.vr-tile .v {{ font-family:{FONT_MONO}; font-size:30px; font-weight:700; margin-top:4px; }}
+.vr-tile .v.big {{ color:{LIME}; font-size:34px; }}
+.vr-tile .s {{ font-size:12.5px; color:{MUTED}; margin-top:2px; }}
+.vr-meter {{ height:6px; background:#232831; border-radius:6px; margin:6px 0 2px; overflow:hidden; }}
+.vr-meter i {{ display:block; height:100%; border-radius:6px; }}
+.vr-legend {{ display:flex; flex-wrap:wrap; gap:6px 18px; font-size:13.5px; color:#C9CFD8; margin-top:-4px; }}
+.vr-legend i {{ display:inline-block; width:12px; height:12px; border-radius:3px; margin-right:6px; vertical-align:-1px; }}
+
 /* ---------- celular (iPhone / Android) ---------- */
 @media (max-width: 640px) {{
   .block-container {{ padding:3.2rem 0.75rem 4rem !important; max-width:100vw; overflow-x:clip; }}
@@ -131,6 +143,9 @@ div[class*="st-key-card"] {{ background:{SURFACE}; border:1px solid {BORDER}; bo
   div[class*="st-key-zona"] div[role=radiogroup] label[data-testid=stRadioOption] p {{ white-space:nowrap; }}
   /* números grandes menores */
   .vr-hero {{ gap:10px 22px; }}
+  .vr-tiles {{ grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }}
+  .vr-tile {{ padding:10px 12px; }}
+  .vr-tile .v {{ font-size:22px; }} .vr-tile .v.big {{ font-size:24px; }}
   .vr-hero .big {{ font-size:40px; }}
   .vr-hero .mid {{ font-size:24px; }}
   .vr-focus {{ padding:14px; }}

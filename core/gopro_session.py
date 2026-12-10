@@ -76,7 +76,8 @@ def build_frame(tel: GoProTelemetry) -> tuple[pd.DataFrame, list[Issue]]:
     t = np.arange(gps["time_s"].iloc[0], gps["time_s"].iloc[-1], 1 / RATE_HZ)
     df = pd.DataFrame({"time_s": t})
     for col in ("lat", "lon"):
-        df[col] = np.interp(t, gps["time_s"], gps[col])
+        # posição: média móvel de ~0,45 s tira o "serrilhado" do GPS da câmera (ruído de 1–2 m)
+        df[col] = _smooth(np.interp(t, gps["time_s"], gps[col]), 9)
     # velocidade do GPS (Doppler) é bem melhor que derivar das posições; filtro leve contra ruído
     v = np.interp(t, gps["time_s"], gps["speed_kmh"])
     v = pd.Series(v).rolling(3, center=True, min_periods=1).median().to_numpy()
@@ -122,9 +123,31 @@ def load_gopro_session(paths: list[str | Path], track_name: str | None = None,
     Devolve (sessão, [(arquivo de vídeo, início em s)]).
     """
     tel, chapters = read_gopro_chapters(paths)
+    name = Path(chapters[0][0]).name if len(chapters) == 1 else f"{Path(chapters[0][0]).stem} (+{len(chapters) - 1})"
+    return session_from_telemetry(tel, name, track_name, finish), chapters
+
+
+def telemetry_from_browser(d: dict) -> GoProTelemetry:
+    """Telemetria lida pelo navegador (ui/gopro_reader/gpmf.js) -> mesmo objeto do leitor Python."""
+    g = d.get("gps") or {}
+    gps = pd.DataFrame({"time_s": g.get("t", []), "lat": g.get("lat", []), "lon": g.get("lon", []),
+                        "alt": g.get("alt", []), "speed_kmh": np.asarray(g.get("spd", []), float) * 3.6,
+                        "fix": g.get("fix", []), "dop": g.get("dop", [])})
+
+    def imu(k):
+        x = d.get(k) or {}
+        return pd.DataFrame({"time_s": x.get("t", []), "x": x.get("x", []), "y": x.get("y", []), "z": x.get("z", [])})
+    notes = [] if len(gps) else ["Sem GPS neste vídeo (a HERO12 não tem GPS, ou o GPS estava desligado)."]
+    return GoProTelemetry(source=", ".join(d.get("files", [])), device=d.get("device", ""),
+                          video_duration_s=float(d.get("video_duration_s") or 0), gps=gps, accl=imu("accl"),
+                          gyro=imu("gyro"), gps_kind=d.get("gps_kind", ""), notes=notes, utc=d.get("utc", ""))
+
+
+def session_from_telemetry(tel: GoProTelemetry, name: str, track_name: str | None = None,
+                           finish: dict | None = None) -> Session:
+    """Telemetria da câmera -> Session do app (voltas pela linha de chegada virtual)."""
     df, issues = build_frame(tel)
     issues = [Issue("info", n) for n in tel.notes] + issues
-    name = Path(chapters[0][0]).name if len(chapters) == 1 else f"{Path(chapters[0][0]).stem} (+{len(chapters) - 1})"
 
     meta_raw = {"Source": ["GoPro"], "Device": [tel.device]}
     beacons: list[float] = []
@@ -166,7 +189,7 @@ def load_gopro_session(paths: list[str | Path], track_name: str | None = None,
         session.issues.append(Issue("erro", "Não foi possível montar a sessão a partir do vídeo."))
     elif not beacons:
         session.issues.append(Issue("erro", "Nenhuma volta completa detectada no vídeo."))
-    return session, chapters
+    return session
 
 
 def json_finish(f: dict) -> str:

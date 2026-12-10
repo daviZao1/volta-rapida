@@ -261,13 +261,14 @@ def corner_comparison(comp, corners: list[Corner] | None = None) -> tuple[list[C
     return corners, pd.DataFrame(rows)
 
 
-def headline(comp, table: pd.DataFrame) -> list[str]:
+def headline(comp, table: pd.DataFrame, cmp_label: str | None = None, ref_label: str | None = None) -> list[str]:
     """Resumo em 2–4 frases para o topo da análise."""
     if table.empty:
         return []
-    cmp_n, ref_n = comp.cmp.number, comp.ref.number
+    a = cmp_label or f"A volta {comp.cmp.number}"
+    b = ref_label or f"a volta {comp.ref.number}"
     total = comp.final_delta_s
-    lines = [f"A volta {cmp_n} foi **{_n(abs(total), 3)} s {'mais lenta' if total > 0 else 'mais rápida'}** que a volta {ref_n}."]
+    lines = [f"{a} foi **{_n(abs(total), 3)} s {'mais lenta' if total > 0 else 'mais rápida'}** que {b}."]
 
     # ficou à frente em algum momento?
     d = comp.data

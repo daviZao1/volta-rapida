@@ -81,10 +81,14 @@ def _monotonic_profile(df: pd.DataFrame, lap: Lap) -> pd.DataFrame:
     return pd.concat([d, end], ignore_index=True)
 
 
-def compare_laps(session: Session, ref: Lap, cmp: Lap) -> LapComparison:
-    """Compara `cmp` contra `ref` (normalmente a melhor volta)."""
+def compare_laps(session: Session, ref: Lap, cmp: Lap, cmp_session: Session | None = None) -> LapComparison:
+    """
+    Compara `cmp` contra `ref` (normalmente a melhor volta).
+    cmp_session -> a volta comparada vem de OUTRO arquivo (outro dia, outro piloto, o coach…).
+    Mesma pista e mesma linha de chegada: a régua de distância continua valendo.
+    """
     pr = _monotonic_profile(lap_data(session, ref), ref)
-    pc = _monotonic_profile(lap_data(session, cmp), cmp)
+    pc = _monotonic_profile(lap_data(cmp_session or session, cmp), cmp)
 
     ref_len = float(pr["lap_dist_m"].iloc[-1])
     cmp_len = float(pc["lap_dist_m"].iloc[-1])
@@ -123,3 +127,23 @@ def lap_profile(session: Session, lap: Lap) -> pd.DataFrame:
         if src in p:
             out[dst] = np.interp(grid, p["lap_dist_m"], p[src])
     return out
+
+
+def combined_best(comp: LapComparison, corners) -> dict:
+    """
+    "Volta combinada": em cada trecho (de pico a pico de velocidade, cobrindo a volta toda)
+    fica a volta mais rápida das duas. Retorna o tempo e de quem é cada trecho.
+    """
+    d = comp.data
+    dist, tr, tc = d["dist_m"].to_numpy(), d["t_ref"].to_numpy(), d["t_cmp"].to_numpy()
+    total = float(dist[-1])
+    cuts = [0.0] + [float(c.end_m) for c in corners if 0 < c.end_m < total] + [total]
+    cuts = sorted(set(cuts))
+    pieces, t = [], 0.0
+    for a, b in zip(cuts[:-1], cuts[1:]):
+        dr = float(np.interp(b, dist, tr) - np.interp(a, dist, tr))
+        dc = float(np.interp(b, dist, tc) - np.interp(a, dist, tc))
+        who = "ref" if dr <= dc else "cmp"
+        t += min(dr, dc)
+        pieces.append({"de_m": a, "ate_m": b, "ref_s": dr, "cmp_s": dc, "quem": who})
+    return {"tempo_s": t, "trechos": pd.DataFrame(pieces)}

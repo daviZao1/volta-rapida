@@ -3,7 +3,10 @@ import streamlit as st
 
 from config import settings as cfg
 from core import insights
+from core.coach import (FOCUS_HELP, FOCUS_KEEP, FOCUS_LABEL, FOCUS_REPEAT, FOCUS_WORK,
+                        build_coach)
 from core.report import build_report
+from viz.onepage import onepage_html
 from ui import theme as T
 from ui.components import fmt_lap, html, n, section
 from viz.track_map import corner_highlight_map
@@ -22,15 +25,25 @@ def render(ctx):
     ideal = stats.ideal_lap_s()
     rep = build_report(ctx)
     summ = stats.summary()
+    coach = build_coach(ctx)
 
     # ---------- números principais ----------
-    html(f"""<div class="vr-hero vr-hero-home">
-      <div><div class="lbl0">Sua melhor volta</div><span class="big">{fmt_lap(best.lap_time_s)}</span></div>
-      <div><div class="lbl0">Sua volta ideal</div><span class="mid">{fmt_lap(ideal)}</span></div>
-      <div><div class="lbl0">Dá para ganhar</div><span class="mid c-amber">{n(best.lap_time_s - ideal, 2)} s</span></div>
+    sc = coach.consistency
+    sc_color = T.LIME if sc >= 70 else (T.AMBER if sc >= 55 else T.RED)
+    html(f"""<div class="vr-tiles">
+      <div class="vr-tile"><div class="lbl0">Melhor volta</div><div class="v big">{fmt_lap(best.lap_time_s)}</div>
+        <div class="s">V{best.number}</div></div>
+      <div class="vr-tile"><div class="lbl0">Volta ideal</div><div class="v">{fmt_lap(ideal)}</div>
+        <div class="s">melhor passagem em cada curva</div></div>
+      <div class="vr-tile"><div class="lbl0">Meta próxima sessão</div><div class="v c-amber">{fmt_lap(coach.target_s)}</div>
+        <div class="s">−{n(best.lap_time_s - coach.target_s, 2)} s · metade do que já fez em pedaços</div></div>
+      <div class="vr-tile"><div class="lbl0">Consistência</div>
+        <div class="v" style="color:{sc_color}">{sc}<span style="font-size:15px;color:{T.MUTED}">/100</span></div>
+        <div class="vr-meter"><i style="width:{sc}%;background:{sc_color}"></i></div>
+        <div class="s">{coach.consistency_label}</div></div>
     </div>
-    <div class="vr-sub">Volta ideal = a sua melhor passagem em cada curva, somadas. Você já fez cada pedaço;
-    falta juntar tudo na mesma volta.</div>""")
+    <div class="vr-sub">Volta teórica (melhores setores S1+S2+S3): <b class="mono">{fmt_lap(coach.theoretical_s)}</b>.
+    Você já fez cada pedaço; falta juntar tudo na mesma volta.</div>""")
 
     # ---------- foco ----------
     top = rep.top[0]
@@ -52,7 +65,7 @@ def render(ctx):
                 html(f'<div class="vr-todo" style="border:none;padding:0"><div class="n">{i}</div>'
                      f'<div class="gain">+{n(it["gain"], 2)}s</div><div><div class="what">{it["label"]}</div>'
                      f'<div class="why">{it["diag"]}</div></div></div>'
-                     f'<div class="vr-sub" style="margin-top:8px">{(c.advice[0] if c else "").split(". ")[0]}.</div>')
+                     f'<div class="vr-sub" style="margin-top:8px">{(c.advice[0] if c else "").split(". ")[0].rstrip(".")}.</div>')
             else:
                 html(f'<div class="vr-todo" style="border:none;padding:0"><div class="n">{i}</div>'
                      f'<div class="keep">manter</div><div><div class="what">{it["label"]}</div>'
@@ -61,11 +74,33 @@ def render(ctx):
             st.button(f"Ver {it['label']} →", key=f"go_home{i}", on_click=go_to_corner, args=(it["corner"],),
                       width="stretch")
 
-    # ---------- mapa ----------
+    # ---------- mapa de foco ----------
     if ctx.gps:
-        section("Onde está o tempo na pista")
-        t3 = summ.head(3)
-        colors = {int(r.corner): [T.RED, T.AMBER, "#E8C547"][i] for i, r in enumerate(t3.itertuples())}
-        notes = {int(r.corner): f"{i + 1}º · +{n(r.perda_media_s, 2)} s" for i, r in enumerate(t3.itertuples())}
-        st.plotly_chart(corner_highlight_map(ctx.best_profile, ctx.corners, colors, 420, notes),
-                        width="stretch", theme=None, config={"displayModeBar": False})
+        section("Mapa de foco", "O papel de cada curva na próxima sessão.")
+        st.plotly_chart(focus_map(ctx, coach.roles), width="stretch", theme=None,
+                        config={"displayModeBar": False})
+        html(focus_legend())
+
+    # ---------- relatório de 1 página ----------
+    st.write("")
+    page = onepage_html(ctx, rep, coach)
+    st.download_button("📄 Baixar relatório de 1 página", page.encode("utf-8"),
+                       file_name=f"volta-rapida-{(ctx.session.metadata.session or 'sessao').replace(' ', '_')}.html",
+                       mime="text/html", width="stretch", key="dl_onepage",
+                       help="Abre em qualquer celular ou PC. Para PDF: abrir › Compartilhar/Imprimir › Salvar como PDF.")
+
+
+ROLE_COLOR = {FOCUS_WORK: T.RED, FOCUS_REPEAT: T.AMBER, FOCUS_KEEP: T.LIME_DATA}
+
+
+def focus_map(ctx, roles, height: int = 420):
+    loss = ctx.stats.summary().set_index("corner")["perda_media_s"].to_dict()
+    colors = {cn: ROLE_COLOR[r] for cn, r in roles.items()}
+    notes = {cn: f"{FOCUS_LABEL[r]} +{n(loss[cn], 2)}s" for cn, r in roles.items() if r != FOCUS_KEEP}
+    return corner_highlight_map(ctx.best_profile, ctx.corners, colors, height, notes)
+
+
+def focus_legend() -> str:
+    return '<div class="vr-legend">' + "".join(
+        f'<span><i style="background:{ROLE_COLOR[k]}"></i><b>{FOCUS_LABEL[k]}</b> — {FOCUS_HELP[k]}</span>'
+        for k in (FOCUS_WORK, FOCUS_REPEAT, FOCUS_KEEP)) + "</div>"

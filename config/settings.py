@@ -8,5 +8,7 @@ STOP_SPEED_KMH = 5.0        # abaixo disso o kart é considerado parado
 PIT_STOP_MIN_S = 3.0        # parado por mais que isso no meio da sessão = parada no box
 DIST_TOLERANCE = 0.03       # volta com distância 3% diferente da mediana = anomalia
 
-# Câmera (GoPro / vídeo onboard): código pronto, desligado por enquanto.
+# GoPro: telemetria lida no navegador (funciona hospedado e no celular).
+ENABLE_GOPRO = True
+# Vídeo onboard sincronizado (precisa do vídeo no servidor: só rodando no PC). Desligado por enquanto.
 ENABLE_CAMERA = False

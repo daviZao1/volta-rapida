@@ -30,34 +30,26 @@ python -m pytest -q
 Deve terminar com "passed".
 
 ## Fontes de dados
+- **GoPro (vídeo MP4 original)** — fonte principal. HERO5 a HERO11 e HERO13 (a HERO12 não tem GPS).
+  - A telemetria (GPS, acelerômetro, giroscópio) é lida **no navegador** (`ui/gopro_reader/gpmf.js`):
+    o vídeo não é enviado, só alguns KB de dados. Funciona no site hospedado e no celular, com vídeos de qualquer tamanho.
+  - Use o arquivo **original do cartão** (GX010123.MP4). Vídeo que passou por app (CapCut, Quik, galeria,
+    WhatsApp) perde a telemetria. No iPhone, escolha o arquivo pelo app Arquivos (não pela Fototeca).
+  - Ligue o GPS da câmera: Preferências › Regional › GPS. Espere o sinal antes de sair do box.
+  - Capítulos (GX01…, GX02…) da mesma gravação: selecione todos juntos.
+  - Sem arquivo ainda? Marque "exemplo GoPro (simulado)".
 - **MyChron (CSV do Race Studio)** — análise completa (velocidade, RPM, GPS, frenagem).
-- **GoPro (vídeo MP4 original)** — HERO5 a HERO11 e HERO13 (a HERO12 não tem GPS). O app lê o GPS e o
-  acelerômetro gravados dentro do vídeo, sem carregar o vídeo na memória; arquivos de 1–5 GB são lidos em segundos.
-  - Use o arquivo **original do cartão** (GX010123.MP4). Vídeo exportado por app de edição (CapCut, Quik,
-    galeria, WhatsApp) perde a telemetria.
-  - Gravações longas são divididas pela câmera em capítulos (GX01…, GX02…): selecione todos.
-  - Vídeos acima de 2 GB: copie para a pasta `data/videos` do app em vez de usar o botão de upload.
-  - A pista é reconhecida pelo GPS se já foi analisada antes; a linha de chegada de uma sessão MyChron na
-    mesma pista é reaproveitada (tempos de volta batem com o cronômetro).
-  - Sem RPM; GPS da câmera é menos preciso (1–3 m) que o do MyChron.
-- **MyChron + vídeo onboard** — anexe qualquer vídeo (mesmo editado) a uma sessão MyChron em
-  "Vídeo onboard": informe em que segundo do vídeo uma volta cruza a linha e o vídeo acompanha o gráfico.
-
-O vídeo toca dentro do app por um pequeno servidor local (porta 8765), só no seu computador.
+- **Minhas sessões** — todo arquivo aberto fica guardado (`data/library/`) para reabrir e comparar.
 
 ## Telas
-- **Relatório** — onde errou e como melhorar, curva a curva, com plano para a próxima sessão (baixa em .md)
-- **Visão geral** — foco da próxima sessão, melhor volta x volta ideal, execução por curva e "faça estas 3 coisas"
-- **DNA do piloto** — consistência, força e aplicação do freio, repetibilidade de frenagem e de traçado, janela de ritmo
-- **Voltas** — registro, anotações do piloto (ajustes/calibragem), mapa de calor e perda de tempo
-- **Pista** — replay de uma volta no mapa (desenho sincronizado ou satélite) e nomes das curvas
-- **Frenagem** — zonas de frenagem, desaceleração, frenagem combinada (trail) e pontos de frenagem volta a volta
-- **Telemetria** — duas voltas comparáveis: mapa + delta + curva a curva
-- **Curvas** — cada curva em todas as voltas comparáveis
-- **Arquivo** (botão na barra lateral) — colunas e validação do CSV
-
-O mapa em desenho funciona sem internet (o app copia o plotly.js para `static/` na primeira execução).
-O satélite e as fontes precisam de internet. As curvas da pista ficam em `data/tracks/<pista>.json`.
+- **Resumo** — melhor volta, volta ideal, meta da próxima sessão, nota de consistência (0–100),
+  foco da sessão, "faça estas 3 coisas", mapa de foco (trabalhar / repetir igual / manter) e relatório de 1 página
+- **Curvas** — cada curva: o que está acontecendo, como melhorar, frenagem, mínima, melhor passagem x típica
+- **Voltas** — tempos, setores S1/S2/S3 volta a volta (melhor setor em verde), anotações
+- **Comparar** — mesma sessão ou **outra sessão / coach** (MyChron x GoPro também): mapa da diferença,
+  volta combinada, curvas ordenadas pela perda, **replay** das duas voltas no mapa
+- **Extras** — Minhas sessões, relatório completo, DNA do piloto, frenagem, telemetria detalhada,
+  canais (várias voltas sobrepostas), tabela de curvas, pista e replay, arquivo e validação
 
 ## Estrutura
 - `app.py` — monta a tela (Streamlit)
@@ -66,4 +58,4 @@ O satélite e as fontes precisam de internet. As curvas da pista ficam em `data/
 - `config/settings.py` — parâmetros (ex.: limite de 107% para volta lenta)
 - `data/samples/` — coloque aqui seus CSVs
 - `data/notes/` — anotações do piloto por sessão (criado automaticamente)
-- `integrations/` — reservado para vídeo GoPro e IA de coaching (fases futuras)
+- `integrations/` — reservado para IA de coaching (fase futura)

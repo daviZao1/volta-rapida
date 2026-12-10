@@ -80,3 +80,36 @@ def test_video_server_range(env):
     req = urllib.request.Request(url, headers={"Range": "bytes=10-19"})
     with urllib.request.urlopen(req, timeout=5) as r:
         assert r.status == 206 and r.read() == one.read_bytes()[10:20]
+
+
+NODE_RUNNER = r"""
+const fs = require("fs"); const G = require(process.argv[2]);
+function reader(p) { const fd = fs.openSync(p, "r"); const size = fs.fstatSync(fd).size;
+  return { size, read: async (o, n) => { n = Math.min(n, size - o); const b = Buffer.alloc(n);
+    fs.readSync(fd, b, 0, n, o); return new Uint8Array(b.buffer, b.byteOffset, n); } }; }
+G.readGoPro(process.argv.slice(3).map((p) => ({ name: require("path").basename(p), reader: reader(p) })))
+  .then((r) => process.stdout.write(JSON.stringify(r)))
+  .catch((e) => process.stdout.write(JSON.stringify({ error: e.message })));
+"""
+
+
+def test_browser_reader_matches_python(env, tmp_path):
+    """O leitor do navegador (gpmf.js) dá as mesmas voltas que o leitor Python."""
+    import shutil
+    import subprocess
+    if not shutil.which("node"):
+        pytest.skip("node não instalado")
+    from core.gopro_session import session_from_telemetry, telemetry_from_browser
+    runner = tmp_path / "run.js"
+    runner.write_text(NODE_RUNNER)
+    js = ROOT / "ui" / "gopro_reader" / "gpmf.js"
+    _, _, _, two, _ = env
+    files = [str(p) for p in two]          # dois capítulos (GX01…, GX02…)
+    out = subprocess.run(["node", str(runner), str(js), *files], capture_output=True, text=True, timeout=120)
+    d = json.loads(out.stdout)
+    assert "error" not in d, d
+    s_js = session_from_telemetry(telemetry_from_browser(d), "x")
+    s_py, _ = load_gopro_session(files)
+    t_js = [round(l.lap_time_s, 2) for l in build_laps(s_js)]
+    t_py = [round(l.lap_time_s, 2) for l in build_laps(s_py)]
+    assert t_js == t_py and len(t_js) >= 3

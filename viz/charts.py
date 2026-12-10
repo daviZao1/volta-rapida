@@ -280,7 +280,7 @@ def corner_speed_chart(stats, corner_number: int) -> go.Figure:
     c = next(c for c in stats.corners if c.number == corner_number)
     table = stats.corner_table(corner_number)
     best_pass = int(table.iloc[0]["lap"])
-    x0, x1 = c.start_m - 30, c.end_m + 10
+    x0, x1 = max(c.start_m - 30, 0.0), c.end_m + 10
     fig = go.Figure()
     order = [n for n in stats.comparisons if n not in (best_pass, stats.best.number)] + \
             ([stats.best.number] if stats.best.number != best_pass else []) + [best_pass]
@@ -342,7 +342,7 @@ def corner_best_vs_typical(stats, corner_number: int) -> go.Figure:
     c = next(c for c in stats.corners if c.number == corner_number)
     table = stats.corner_table(corner_number)
     best_pass = int(table.iloc[0]["lap"])
-    x0, x1 = c.start_m - 30, c.end_m + 10
+    x0, x1 = max(c.start_m - 30, 0.0), c.end_m + 10
     grid = np.arange(x0, x1, 1.0)
     traces = {}
     for nlap, comp in stats.comparisons.items():

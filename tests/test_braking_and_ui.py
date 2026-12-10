@@ -54,11 +54,15 @@ def test_insights(stats):
     assert "potencial" in insights.lead_sentence(57.2, st.ideal_lap_s(), summ)
 
 
-def test_all_pages_render():
+@pytest.mark.parametrize("fonte", ["MyChron (CSV)", "GoPro (vídeo)"])
+def test_all_pages_render(fonte):
     from streamlit.testing.v1 import AppTest
     at = AppTest.from_file(str(ROOT / "app.py"), default_timeout=120)
     at.run()
     assert not at.exception
+    at.radio(key="fonte").set_value(fonte).run()
+    assert not at.exception, [e.value for e in at.exception]
+    assert ("GoPro" in at.session_state["_gopro_cache"][2]) if fonte.startswith("GoPro") else True
     for page in ["resumo", "curvas", "voltas", "comparar", "extras"]:
         at.radio(key="nav").set_value(page).run()
         assert not at.exception, (page, [e.value for e in at.exception])
@@ -72,3 +76,10 @@ def test_all_pages_render():
     for screen in at.radio(key="zona_extras").options:
         at.radio(key="zona_extras").set_value(screen).run()
         assert not at.exception, (screen, [e.value for e in at.exception])
+    # comparar com outra sessão (o exemplo MyChron) e inverter
+    at.radio(key="nav").set_value("comparar").run()
+    at.radio(key="zona_cmp_mode").set_value("Outra sessão ou coach").run()
+    assert not at.exception, [e.value for e in at.exception]
+    if at.toggle:
+        at.toggle(key="cmp_swap").set_value(True).run()
+        assert not at.exception, [e.value for e in at.exception]

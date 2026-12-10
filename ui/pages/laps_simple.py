@@ -3,6 +3,7 @@ import pandas as pd
 import streamlit as st
 
 from config import settings as cfg
+from core.coach import build_coach
 from core.models import STATUS_LABEL
 from ui.components import fmt_lap, html, n
 from ui.pages.laps_page import _note_form
@@ -26,6 +27,29 @@ def render(ctx):
                      "anotação": ctx.notes[l.number].summary() if l.number in ctx.notes else ""})
     st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch",
                  height=min(40 + 35 * len(rows), 640))
+
+    coach = build_coach(ctx)
+    if coach:
+        html('<div class="vr-section" style="font-size:20px">Setores volta a volta</div>'
+             f'<div class="vr-sub">S1 até {coach.bounds[0]:.0f} m · S2 até {coach.bounds[1]:.0f} m · S3 até a linha. '
+             f'Verde = seu melhor setor. Somando os 3 melhores: <b class="mono">{fmt_lap(coach.theoretical_s)}</b>.</div>')
+        sec = coach.sectors.copy()
+        best_sec = coach.best_sectors
+
+        def fmt(col):
+            def f(v):
+                return f"{v:.3f}".replace(".", ",")
+            return sec[col].map(f)
+        view = pd.DataFrame({"volta": sec["lap"].map(lambda k: f"V{k}"), "S1": fmt("S1"), "S2": fmt("S2"),
+                             "S3": fmt("S3"), "volta (s)": sec["total"].map(fmt_lap)})
+
+        def paint(row):
+            i = row.name
+            return ["", *[("color:#C8F31D;font-weight:700" if abs(sec.at[i, c] - best_sec[c]) < 1e-9 else "")
+                          for c in ("S1", "S2", "S3")],
+                    "color:#C8F31D;font-weight:700" if sec.at[i, "lap"] == best.number else ""]
+        st.dataframe(view.style.apply(paint, axis=1), hide_index=True, width="stretch",
+                     height=min(40 + 35 * len(view), 460))
 
     pending = [l for l in laps if l.needs_note]
     with st.expander(f"📝 Anotar o que aconteceu ({len(pending)} voltas fora do padrão)"):

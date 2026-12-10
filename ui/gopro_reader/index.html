@@ -1,0 +1,69 @@
+<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+*{box-sizing:border-box} html,body{margin:0;background:transparent;color:#ECEFF3;font-family:'Barlow','Segoe UI',sans-serif;font-size:14px}
+.drop{border:1.5px dashed #3a404b;border-radius:12px;padding:14px;text-align:center;background:#12151A}
+.drop.on{border-color:#C8F31D}
+label.btn{display:inline-block;background:#C8F31D;color:#0B0D10;font-weight:700;border-radius:10px;padding:11px 16px;cursor:pointer;min-height:44px}
+input{display:none}
+.hint{color:#8A93A2;font-size:12.5px;margin-top:8px;line-height:1.35}
+.bar{height:8px;background:#232831;border-radius:6px;margin-top:10px;overflow:hidden;display:none}
+.bar i{display:block;height:100%;width:0;background:#C8F31D;transition:width .2s}
+.msg{margin-top:8px;font-size:13px;line-height:1.35}
+.err{color:#EF4E3F} .ok{color:#C8F31D}
+</style></head><body>
+<div class="drop" id="drop">
+  <label class="btn" for="f">🎥 Escolher vídeo(s) da GoPro</label>
+  <input id="f" type="file" accept=".mp4,.MP4,.mov,.MOV,video/mp4,video/quicktime" multiple>
+  <div class="hint">O vídeo <b>não é enviado</b>: só a telemetria (GPS, acelerômetro, giroscópio) é lida aqui no seu
+  aparelho. Use o arquivo original do cartão (GX01…MP4). Vários capítulos? Selecione todos.<br>
+  iPhone: escolha pelo app <b>Arquivos</b> (a Fototeca converte o vídeo e apaga a telemetria).</div>
+  <div class="bar" id="bar"><i id="fill"></i></div>
+  <div class="msg" id="msg"></div>
+</div>
+<script src="gpmf.js"></script>
+<script>
+const send = (type, extra) => window.parent.postMessage(Object.assign({isStreamlitMessage: true, type}, extra), "*");
+const height = () => send("streamlit:setFrameHeight", {height: document.body.scrollHeight + 4});
+window.addEventListener("message", (e) => { if (e.data && e.data.type === "streamlit:render") height(); });
+send("streamlit:componentReady", {apiVersion: 1});
+new ResizeObserver(height).observe(document.body);
+
+const msg = document.getElementById("msg"), bar = document.getElementById("bar"), fill = document.getElementById("fill");
+const fileReader = (file) => ({ size: file.size,
+  read: async (o, n) => new Uint8Array(await file.slice(o, Math.min(o + n, file.size)).arrayBuffer()) });
+
+async function handle(list) {
+  const files = Array.from(list || []).filter((f) => /\.(mp4|mov)$/i.test(f.name));
+  if (!files.length) return;
+  msg.className = "msg"; msg.textContent = "Lendo a telemetria de " + files.map((f) => f.name).join(", ") + "…";
+  bar.style.display = "block"; fill.style.width = "0%"; height();
+  const t0 = performance.now();
+  try {
+    const r = await GPMF.readGoPro(files.map((f) => ({name: f.name, reader: fileReader(f)})),
+                                   (p) => { fill.style.width = Math.round(p * 100) + "%"; });
+    if (!r.gps.t.length) throw new Error("SEM_GPS");
+    const mins = (r.video_duration_s / 60).toFixed(1).replace(".", ",");
+    msg.className = "msg ok";
+    msg.textContent = "✓ " + r.device + " · " + mins + " min · " + r.gps.t.length + " pontos de GPS · lido em " +
+                      ((performance.now() - t0) / 1000).toFixed(1).replace(".", ",") + " s";
+    r.stamp = Date.now();
+    send("streamlit:setComponentValue", {value: r, dataType: "json"});
+  } catch (e) {
+    msg.className = "msg err";
+    if (e.message === "SEM_TELEMETRIA")
+      msg.textContent = "“" + (e.file || "") + "” não tem a telemetria da GoPro. Isso acontece quando o vídeo passou por " +
+        "um app (WhatsApp, CapCut, Quik, galeria) ou é de outra câmera. Use o arquivo original do cartão (GX01…MP4).";
+    else if (e.message === "SEM_GPS")
+      msg.textContent = "O vídeo tem telemetria, mas sem GPS. Ligue o GPS da câmera (Preferências › Regional › GPS) e " +
+        "espere o sinal antes de gravar. A HERO12 não tem GPS.";
+    else msg.textContent = "Não foi possível ler: " + e.message;
+  }
+  bar.style.display = "none"; height();
+}
+const inp = document.getElementById("f"), drop = document.getElementById("drop");
+inp.onchange = () => handle(inp.files);
+["dragover", "dragenter"].forEach((k) => drop.addEventListener(k, (e) => { e.preventDefault(); drop.classList.add("on"); }));
+["dragleave", "drop"].forEach((k) => drop.addEventListener(k, (e) => { e.preventDefault(); drop.classList.remove("on"); }));
+drop.addEventListener("drop", (e) => handle(e.dataTransfer.files));
+</script></body></html>

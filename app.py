@@ -6,7 +6,9 @@ Rodar:  python -m streamlit run app.py
 Interface em ui/ (identidade em ui/theme.py, páginas em ui/pages/).
 Cálculos em core/, gráficos em viz/. Nenhuma regra de negócio aqui.
 """
+import gzip
 import io
+import json
 from pathlib import Path
 
 import numpy as np
@@ -14,11 +16,15 @@ import streamlit as st
 
 from config import settings as cfg
 from core.gopro import GoProError, chapter_order
-from core.gopro_session import load_gopro_session
+from core.gopro_session import load_gopro_session, session_from_telemetry, telemetry_from_browser
+from core.laps import best_lap, build_laps
+from ui.gopro_reader import gopro_reader
 from core.importer import load_session
 from ui import theme as T
 from ui.components import brand, fmt_date, fmt_lap, html, n
+from core import library
 from ui.context import build_ctx
+from ui.loaders import load_csv
 from ui.pages import coach, compare_simple, extras, file_page, home, laps_simple
 from ui.video_server import ensure_server, video_sources
 from viz.track_map import ensure_plotly_js
@@ -31,16 +37,40 @@ SAMPLES = sorted(Path("data/samples").glob("*.csv"))
 VIDEOS_DIR = Path("data/videos")
 
 
-@st.cache_data(show_spinner="Lendo arquivo…")
-def _load(src, name, mapping_items):
-    mapping = dict(mapping_items) if mapping_items else None
-    buf = src if isinstance(src, Path) else io.BytesIO(src)
-    return load_session(buf, mapping=mapping, source_name=name)
+_load = load_csv
 
 
 @st.cache_data(show_spinner="Lendo a telemetria da GoPro (o vídeo não é carregado)…")
 def _load_gopro(paths: tuple[str, ...], stamps: tuple[float, ...], track_name: str | None):
     return load_gopro_session(list(paths), track_name=track_name or None)
+
+
+@st.cache_data(show_spinner=False)
+def _gopro_demo() -> dict:
+    return json.loads(gzip.decompress((Path("data/samples") / "gopro_exemplo.json.gz").read_bytes()))
+
+
+def _gopro_from_browser(tel: dict, track_name: str):
+    """Monta a sessão a partir da telemetria lida no navegador (guardada por 'stamp' para não refazer)."""
+    stamp = (tel.get("stamp") or tel.get("utc"), tel.get("video_duration_s"), track_name)
+    cache = st.session_state.get("_gopro_cache")
+    if cache and cache[0] == stamp:
+        return cache[1], cache[2]
+    files = tel.get("files") or ["GoPro"]
+    name = files[0] if len(files) == 1 else f"{Path(files[0]).stem} (+{len(files) - 1})"
+    if tel.get("exemplo"):
+        name = "Exemplo GoPro (simulado)"
+    with st.spinner("Montando as voltas pelo GPS…"):
+        session = session_from_telemetry(telemetry_from_browser(tel), name, track_name or None)
+    st.session_state["_gopro_cache"] = (stamp, session, name)
+    if not tel.get("exemplo"):
+        try:
+            laps = build_laps(session)
+            library.add(json.dumps(tel, separators=(",", ":")).encode(), Path(name).stem + ".gopro.json",
+                        session, laps, best_lap(laps), source="GoPro")
+        except Exception:
+            pass
+    return session, name
 
 
 def _video_files() -> list[Path]:
@@ -52,11 +82,33 @@ def _video_files() -> list[Path]:
 # ---------------------------------------------------------------- barra lateral
 with st.sidebar:
     html(brand())
-    kind = (st.radio("Fonte dos dados", ["MyChron (CSV)", "GoPro (vídeo)"], horizontal=True, key="fonte")
-            if cfg.ENABLE_CAMERA else "MyChron (CSV)")
+    kinds = (["GoPro (vídeo)"] if cfg.ENABLE_GOPRO else []) + ["MyChron (CSV)", "Minhas sessões"]
+    kind = st.radio("Fonte dos dados", kinds, horizontal=True, key="fonte")
 
 source, name, chapters = None, None, None
-if kind == "MyChron (CSV)":
+if kind == "Minhas sessões":
+    with st.sidebar:
+        lib = library.entries()
+        if not lib:
+            st.caption("Nenhuma sessão guardada ainda. Cada CSV que você abrir fica guardado aqui.")
+        else:
+            def _lbl(fid):
+                e = next(x for x in lib if x["id"] == fid)
+                ico = "🎥" if e["fonte"] == "GoPro" else "⏱"
+                return (f"{ico} {e['pista']} · {fmt_date(e['data'])} · {e['piloto']} · "
+                        f"{fmt_lap(e['melhor_s']) if e['melhor_s'] else '—'}")
+            fid = st.selectbox("Sessão guardada", [e["id"] for e in lib], format_func=_lbl, key="lib_sel")
+            p = library.path_of(fid)
+            if p and p.exists():
+                e = next(x for x in lib if x["id"] == fid)
+                if e["fonte"] == "GoPro":
+                    tel = json.loads(p.read_bytes())
+                    tel["stamp"] = f"lib:{fid}"
+                    session, name = _gopro_from_browser(tel, "")
+                    source = "gopro"
+                else:
+                    source, name = p.read_bytes(), e["arquivo"]
+elif kind == "MyChron (CSV)":
     with st.sidebar:
         upload = st.file_uploader("CSV do Race Studio", type=["csv"])
         sample = st.selectbox("…ou um arquivo de exemplo", ["—"] + [p.name for p in SAMPLES],
@@ -65,38 +117,26 @@ if kind == "MyChron (CSV)":
         source, name = upload.getvalue(), upload.name
     elif sample != "—":
         source, name = Path("data/samples") / sample, sample
-else:
+else:  # GoPro: a telemetria é lida no navegador; o vídeo não é enviado
     with st.sidebar:
-        vids = _video_files()
-        up = st.file_uploader("Vídeo da GoPro (até 2 GB)", type=["mp4", "mov"], key="gopro_up",
-                              help="Arquivos maiores: copie para a pasta data/videos do app.")
-        if up is not None:
-            dest = VIDEOS_DIR / up.name
-            if not dest.exists() or dest.stat().st_size != up.size:
-                with open(dest, "wb") as f:
-                    f.write(up.getbuffer())
-            vids = _video_files()
-        chosen = st.multiselect("Vídeos (capítulos da mesma gravação)", [p.name for p in vids],
-                                default=[vids[0].name] if vids else [],
-                                help="A GoPro divide gravações longas em capítulos de ~4 GB (GX01…, GX02…). "
-                                     "Selecione todos os da mesma gravação.")
-        path_txt = st.text_input("…ou caminho de um vídeo no computador", placeholder=r"C:\Videos\GX010042.MP4")
+        tel = gopro_reader(key="gopro_reader")
+        if tel is not None and tel.get("stamp") != st.session_state.get("_gopro_seen"):
+            st.session_state["_gopro_seen"] = tel.get("stamp")
+            st.session_state["gopro_demo"] = False      # arquivo novo: sai do exemplo
+        st.session_state.setdefault("gopro_demo", tel is None)
+        demo = st.checkbox("…ou ver o exemplo GoPro (simulado)", key="gopro_demo",
+                           help="3 voltas em Guapimirim geradas a partir de um MyChron, no formato de uma HERO10.")
         track_in = st.text_input("Nome da pista (opcional)", key="pista_nome",
                                  help="Em branco: reconhece a pista pelo GPS, se ela já foi analisada antes.")
-    paths = [str(VIDEOS_DIR / c) for c in chosen]
-    if path_txt.strip() and Path(path_txt.strip().strip('"')).is_file():
-        paths = [path_txt.strip().strip('"')]
-    if paths:
-        try:
-            session, chapters = _load_gopro(tuple(paths), tuple(Path(p).stat().st_mtime for p in paths),
-                                            track_in.strip())
-            source, name = "gopro", Path(paths[0]).name
-        except GoProError as e:
-            st.error(str(e))
-            st.stop()
+    if tel is not None and not demo:
+        session, name = _gopro_from_browser(tel, track_in.strip())
+        source = "gopro"
+    elif demo:
+        session, name = _gopro_from_browser(_gopro_demo(), track_in.strip())
+        source = "gopro"
 
 if source is None:
-    st.info("Abra o menu (☰ / ›) e envie o CSV exportado do Race Studio (MyChron).")
+    st.info("Abra o menu (botão » no canto superior esquerdo) e escolha o vídeo da GoPro ou o CSV do MyChron.")
     st.stop()
 
 if source != "gopro":
@@ -118,6 +158,14 @@ if session.has_errors:
 
 ctx = build_ctx(session, name)
 best = ctx.best
+if source != "gopro" and isinstance(source, (bytes, Path)) and not str(name).startswith(tuple(p.name for p in SAMPLES)):
+    try:  # guarda na biblioteca (uma vez por arquivo)
+        data = source if isinstance(source, bytes) else source.read_bytes()
+        if st.session_state.get("_lib_last") != library.file_id(data):
+            library.add(data, name, session, ctx.laps, best)
+            st.session_state["_lib_last"] = library.file_id(data)
+    except Exception:
+        pass
 if chapters:
     ctx.extras["video"] = {"port": ensure_server(), "sources": video_sources(chapters)}
 elif best and cfg.ENABLE_CAMERA:
