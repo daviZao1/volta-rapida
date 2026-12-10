@@ -12,7 +12,3 @@ DIST_TOLERANCE = 0.03       # volta com distância 3% diferente da mediana = ano
 ENABLE_GOPRO = True
 # Vídeo onboard sincronizado (precisa do vídeo no servidor: só rodando no PC). Desligado por enquanto.
 ENABLE_CAMERA = False
-
-# Contas e planos: "off" (sem login) · "local" (teste, contas num arquivo no servidor) · "supabase" (produção).
-# No Streamlit Cloud dá para trocar sem mexer no código: Settings › Secrets › ACCESS_MODE = "supabase".
-ACCESS_MODE = "local"

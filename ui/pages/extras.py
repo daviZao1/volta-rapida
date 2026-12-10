@@ -4,13 +4,10 @@ Só a tela escolhida é montada (mais rápido, principalmente no celular).
 """
 import streamlit as st
 
-from ui import account
-
 from ui.pages import (braking_page, channels_page, library_page, corners_page, dna, file_page, laps_page, overview, report_page,
                       telemetry_page, track_page)
 
 SCREENS = {
-    "Minha conta": lambda ctx: account.account_page(ctx),
     "Minhas sessões": lambda ctx: library_page.render(ctx),
     "Relatório completo": lambda ctx: report_page.render(ctx),
     "DNA do piloto": lambda ctx: dna.render(ctx),

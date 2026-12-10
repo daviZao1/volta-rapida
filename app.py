@@ -23,8 +23,6 @@ from core.importer import load_session
 from ui import theme as T
 from ui.components import brand, fmt_date, fmt_lap, html, n
 from core import library
-from core.access import file_hash as access_file_hash, telemetry_hash
-from ui import account
 from ui.context import build_ctx
 from ui.loaders import load_csv
 from ui.pages import coach, compare_simple, extras, file_page, home, laps_simple
@@ -65,6 +63,13 @@ def _gopro_from_browser(tel: dict, track_name: str):
     with st.spinner("Montando as voltas pelo GPS…"):
         session = session_from_telemetry(telemetry_from_browser(tel), name, track_name or None)
     st.session_state["_gopro_cache"] = (stamp, session, name)
+    if not tel.get("exemplo"):
+        try:
+            laps = build_laps(session)
+            library.add(json.dumps(tel, separators=(",", ":")).encode(), Path(name).stem + ".gopro.json",
+                        session, laps, best_lap(laps), source="GoPro")
+        except Exception:
+            pass
     return session, name
 
 
@@ -79,18 +84,13 @@ with st.sidebar:
     html(brand())
     kinds = (["GoPro (vídeo)"] if cfg.ENABLE_GOPRO else []) + ["MyChron (CSV)", "Minhas sessões"]
     kind = st.radio("Fonte dos dados", kinds, horizontal=True, key="fonte")
-    account.account_box()
 
 source, name, chapters = None, None, None
-tel_in = None          # telemetria GoPro (para o hash da análise e a biblioteca)
-free_example = False   # exemplos nunca gastam análise
 if kind == "Minhas sessões":
     with st.sidebar:
-        lib = library.entries(account.owner_id() if account.store() else None)
-        if account.store() and not account.user():
-            st.caption("Entre na sua conta para ver as suas sessões.")
-        elif not lib:
-            st.caption("Nenhuma sessão guardada ainda. Cada arquivo que você abrir fica guardado aqui.")
+        lib = library.entries()
+        if not lib:
+            st.caption("Nenhuma sessão guardada ainda. Cada CSV que você abrir fica guardado aqui.")
         else:
             def _lbl(fid):
                 e = next(x for x in lib if x["id"] == fid)
@@ -102,9 +102,9 @@ if kind == "Minhas sessões":
             if p and p.exists():
                 e = next(x for x in lib if x["id"] == fid)
                 if e["fonte"] == "GoPro":
-                    tel_in = json.loads(p.read_bytes())
-                    tel_in["stamp"] = f"lib:{fid}"
-                    session, name = _gopro_from_browser(tel_in, "")
+                    tel = json.loads(p.read_bytes())
+                    tel["stamp"] = f"lib:{fid}"
+                    session, name = _gopro_from_browser(tel, "")
                     source = "gopro"
                 else:
                     source, name = p.read_bytes(), e["arquivo"]
@@ -117,7 +117,6 @@ elif kind == "MyChron (CSV)":
         source, name = upload.getvalue(), upload.name
     elif sample != "—":
         source, name = Path("data/samples") / sample, sample
-        free_example = True
 else:  # GoPro: a telemetria é lida no navegador; o vídeo não é enviado
     with st.sidebar:
         tel = gopro_reader(key="gopro_reader")
@@ -131,10 +130,10 @@ else:  # GoPro: a telemetria é lida no navegador; o vídeo não é enviado
                                  help="Em branco: reconhece a pista pelo GPS, se ela já foi analisada antes.")
     if tel is not None and not demo:
         session, name = _gopro_from_browser(tel, track_in.strip())
-        source, tel_in = "gopro", tel
+        source = "gopro"
     elif demo:
         session, name = _gopro_from_browser(_gopro_demo(), track_in.strip())
-        source, free_example = "gopro", True
+        source = "gopro"
 
 if source is None:
     st.info("Abra o menu (botão » no canto superior esquerdo) e escolha o vídeo da GoPro ou o CSV do MyChron.")
@@ -157,27 +156,16 @@ if session.has_errors:
     file_page.render(session)
     st.stop()
 
-# ---------------------------------------------------------------- trava de análises
-# Arquivo novo gasta 1 análise (reabrir não gasta). Exemplos são livres.
-if not free_example:
-    raw = (json.dumps(tel_in, separators=(",", ":")).encode() if tel_in is not None
-           else (source if isinstance(source, bytes) else source.read_bytes()))
-    fhash = telemetry_hash(tel_in) if tel_in is not None else access_file_hash(raw)
-    label = f"{meta.session or name} · {fmt_date(meta.date, meta.time)}"
-    if not account.gate(fhash, label):
-        st.stop()
-    if st.session_state.get("_lib_last") != (fhash, account.owner_id()):
-        try:  # guarda em Minhas sessões (uma vez por arquivo e por conta)
-            laps0 = build_laps(session)
-            fname = Path(name).stem + ".gopro.json" if tel_in is not None else name
-            library.add(raw, fname, session, laps0, best_lap(laps0),
-                        source="GoPro" if tel_in is not None else "MyChron", owner=account.owner_id())
-            st.session_state["_lib_last"] = (fhash, account.owner_id())
-        except Exception:
-            pass
-
 ctx = build_ctx(session, name)
 best = ctx.best
+if source != "gopro" and isinstance(source, (bytes, Path)) and not str(name).startswith(tuple(p.name for p in SAMPLES)):
+    try:  # guarda na biblioteca (uma vez por arquivo)
+        data = source if isinstance(source, bytes) else source.read_bytes()
+        if st.session_state.get("_lib_last") != library.file_id(data):
+            library.add(data, name, session, ctx.laps, best)
+            st.session_state["_lib_last"] = library.file_id(data)
+    except Exception:
+        pass
 if chapters:
     ctx.extras["video"] = {"port": ensure_server(), "sources": video_sources(chapters)}
 elif best and cfg.ENABLE_CAMERA:

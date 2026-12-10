@@ -11,16 +11,15 @@ import streamlit as st
 
 from config import settings as cfg
 from core import library
-from ui import account
 from core.compare import combined_best, compare_laps
 from core.sections import corner_comparison, headline
 from core.track import corners_for_profile, track_key
 from ui import theme as T
 from ui.components import fmt_date, fmt_lap, html, n
 from ui.loaders import session_with_laps
-from viz.charts import _base_layout
+from viz.charts import _base_layout, compare_chart
 from viz.replay import replay_html
-from ui.telemetry_panel import panel_data, telemetry_panel
+from viz.track_map import build_map_figure
 
 SAMPLES = sorted(Path("data/samples").glob("*.csv"))
 
@@ -32,7 +31,7 @@ def _lap_label(l, best):
 def _other_session(ctx):
     """Escolhe o outro arquivo (biblioteca, exemplo ou upload). Retorna (sessão, voltas, melhor, nome) ou None."""
     opts = {}
-    for e in library.entries(account.owner_id() if account.store() else None):
+    for e in library.entries():
         if e["fonte"] == "MyChron" and e["arquivo"] != ctx.name:
             opts[f"lib:{e['id']}"] = (f"{e['piloto']} · {e['pista']} · {e['data']} · "
                                       f"{fmt_lap(e['melhor_s']) if e['melhor_s'] else '—'}")
@@ -92,7 +91,6 @@ def render(ctx):
     mode = st.radio("Comparar com", ["Mesma sessão", "Outra sessão ou coach"],
                     horizontal=True, key="zona_cmp_mode")
     ref_s, cmp_s = ctx.session, None
-    extra_n = []
 
     if mode == "Mesma sessão":
         if len(full) < 2:
@@ -104,10 +102,6 @@ def render(ctx):
                                  next(l for l in others if l.number == k), best), key="cmp_simple")
         ref_lap, cmp_lap = best, next(l for l in full if l.number == cmp_n)
         ref_label, cmp_label = f"V{best.number} (melhor)", f"V{cmp_n}"
-        rest = [l for l in others if l.number != cmp_n]
-        extra_n = st.multiselect("Mais voltas no gráfico (opcional)", [l.number for l in rest], max_selections=2,
-                                 key="cmp_extra", format_func=lambda k: _lap_label(
-                                     next(l for l in rest if l.number == k), best))
     else:
         other = _other_session(ctx)
         if other is None:
@@ -167,16 +161,21 @@ def render(ctx):
                          None if same else f"a de {ref_label}"):
         st.markdown("- " + line)
 
-    tabs = st.tabs(["Telemetria", "Replay", "Curva a curva"])
+    tabs = st.tabs(["Mapa e diferença", "Replay", "Curva a curva"])
     cfg_plot = {"displayModeBar": False}
     with tabs[0]:
-        comps, names, colors = [comp], [cmp_label], [T.CYAN]
-        for k, color in zip(extra_n, ("#F0A422", "#C77DFF")):
-            lap = next(l for l in ctx.laps if l.number == k)
-            comps.append(compare_laps(ctx.session, ref_lap, lap))
-            names.append(f"V{k}")
-            colors.append(color)
-        telemetry_panel(panel_data(ref_label, T.LIME, comps, names, colors, corners), key="tpanel")
+        left, right = st.columns([1, 1.5])
+        if gps:
+            with left:
+                html(f'<div class="vr-sub">Vermelho = onde {cmp_label} perdeu tempo · verde = onde ganhou.</div>')
+                mfig, _, _ = build_map_figure(comp.data, corners, "delta", ref_label, cmp_label)
+                mfig.update_layout(height=380, dragmode=False)
+                st.plotly_chart(mfig, width="stretch", theme=None, config=cfg_plot)
+        with (right if gps else st.container()):
+            html('<div class="vr-sub">Em cima: diferença acumulada (subindo = perdendo). Embaixo: velocidade.</div>')
+            cfig = compare_chart(comp, corners, show_rpm=False)
+            cfig.update_layout(legend=dict(orientation="h", y=1.04, x=0), margin=dict(l=52, r=12, t=40, b=48))
+            st.plotly_chart(cfig, width="stretch", theme=None, config=cfg_plot)
     with tabs[1]:
         if gps:
             page, h = replay_html(comp.data, corners, ref_label, cmp_label)
