@@ -123,7 +123,7 @@ def fmt_date(date: str | None, time: str | None = None) -> str:
             break
         except ValueError:
             continue
-    if time:
+    if time and time.strip(" :"):
         for f in ("%I:%M %p", "%H:%M", "%H:%M:%S"):
             try:
                 out += f" · {datetime.strptime(time, f):%H:%M}"
@@ -132,4 +132,4 @@ def fmt_date(date: str | None, time: str | None = None) -> str:
                 continue
         else:
             out += f" · {time}"
-    return out
+    return out or "data não registrada"
