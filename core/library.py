@@ -30,9 +30,9 @@ def file_id(data: bytes) -> str:
     return hashlib.md5(data).hexdigest()[:12]
 
 
-def add(data: bytes, name: str, session, laps, best, source: str = "MyChron", owner: str = "") -> str:
+def add(data: bytes, name: str, session, laps, best, source: str = "MyChron") -> str:
     """Guarda o arquivo e o resumo. Retorna o id (o mesmo arquivo nunca é guardado duas vezes)."""
-    fid = file_id(data) + (f"-{owner[:8]}" if owner else "")
+    fid = file_id(data)
     idx = _load()
     LIB_DIR.mkdir(parents=True, exist_ok=True)
     path = LIB_DIR / f"{fid}{Path(name).suffix or '.csv'}"
@@ -49,7 +49,6 @@ def add(data: bytes, name: str, session, laps, best, source: str = "MyChron", ow
         "voltas": len(laps),
         "adicionado": old.get("adicionado") or datetime.now().isoformat(timespec="seconds"),
         "rotulo": old.get("rotulo", ""),
-        "dono": owner,
     }
     _save(idx)
     return fid
@@ -59,10 +58,9 @@ def add_path(src: Path, name: str, session, laps, best, source: str = "MyChron")
     return add(Path(src).read_bytes(), name, session, laps, best, source)
 
 
-def entries(owner: str | None = None) -> list[dict]:
-    """Mais recentes primeiro. owner -> só as sessões dessa conta (None = todas)."""
-    es = [e for e in _load().values() if owner is None or e.get("dono", "") == owner]
-    return sorted(es, key=lambda e: e.get("adicionado", ""), reverse=True)
+def entries() -> list[dict]:
+    """Mais recentes primeiro."""
+    return sorted(_load().values(), key=lambda e: e.get("adicionado", ""), reverse=True)
 
 
 def path_of(fid: str) -> Path | None:
