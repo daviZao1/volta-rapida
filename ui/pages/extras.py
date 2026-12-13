@@ -13,8 +13,6 @@ SCREENS = {
     "Minha conta": lambda ctx: account.account_page(ctx),
     "Minhas sessões": lambda ctx: library_page.render(ctx),
     "Relatório completo": lambda ctx: report_page.render(ctx),
-    "DNA do piloto": lambda ctx: dna.render(ctx),
-    "Frenagem": lambda ctx: braking_page.render(ctx),
     "Telemetria detalhada": lambda ctx: telemetry_page.render(ctx),
     "Canais (várias voltas)": lambda ctx: channels_page.render(ctx),
     "Curvas — tabela": lambda ctx: corners_page.render(ctx),

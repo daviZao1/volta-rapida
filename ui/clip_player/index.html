@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8">
+<style>
+  html,body{margin:0;background:transparent;color:#E8ECF1;font-family:Barlow,system-ui,sans-serif}
+  .wrap{background:#12151A;border:1px solid #232830;border-radius:10px;padding:10px}
+  .hd{display:flex;justify-content:space-between;align-items:center;font-size:14px;margin-bottom:8px;gap:8px;flex-wrap:wrap}
+  .hd b{font-family:'Barlow Condensed',sans-serif;font-style:italic;font-size:18px}
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+  .cell{position:relative;background:#000;border-radius:6px;overflow:hidden;aspect-ratio:16/9}
+  video{width:100%;height:100%;object-fit:cover;display:block}
+  .hud{position:absolute;left:0;right:0;top:0;display:flex;justify-content:space-between;padding:6px 8px;
+       background:linear-gradient(#000c,#0000);font-weight:700;font-size:14px}
+  .tag{padding:1px 6px;border-radius:4px;font-size:12px}
+  .brake{background:#EF4E3F;color:#fff}.apex{background:#F0A422;color:#111}
+  .gap{font-family:'JetBrains Mono',monospace;font-size:13px}
+  .pick{display:flex;flex-direction:column;gap:6px;align-items:flex-start;font-size:13px;color:#AEB6C2}
+  label.btn{background:#C8F31D;color:#0B0D10;font-weight:700;padding:8px 14px;border-radius:8px;cursor:pointer}
+  input[type=file]{display:none}
+  button{background:#1B2028;color:#E8ECF1;border:1px solid #2C333D;border-radius:6px;padding:4px 10px;cursor:pointer}
+</style></head>
+<body><div class="wrap" id="root"></div>
+<script>
+const Streamlit = {
+  send(type, data) { window.parent.postMessage(Object.assign({isStreamlitMessage: true, type}, data), "*"); },
+  height() { this.send("streamlit:setFrameHeight", {height: document.body.scrollHeight + 4}); }
+};
+let spec = null, vids = [], raf = 0, rate = 1;
+const store = (() => { try { return window.parent.__vrClipFiles = window.parent.__vrClipFiles || {}; } catch (e) { return window.__vrClipFiles = {}; } })();
+
+function locate(t) {            // tempo da sessão -> [arquivo, tempo dentro dele]
+  let i = 0; spec.starts.forEach((s, k) => { if (t >= s) i = k; });
+  return [spec.files[i], t - spec.starts[i]];
+}
+function interp(x, xs, ys) {
+  if (x <= xs[0]) return ys[0]; if (x >= xs[xs.length - 1]) return ys[ys.length - 1];
+  let lo = 0, hi = xs.length - 1; while (hi - lo > 1) { const m = (lo + hi) >> 1; if (xs[m] <= x) lo = m; else hi = m; }
+  const f = (x - xs[lo]) / (xs[hi] - xs[lo] || 1); return ys[lo] + f * (ys[hi] - ys[lo]);
+}
+function missing() { return spec.files.filter((n) => !store[n]); }
+
+function render() {
+  const root = document.getElementById("root");
+  cancelAnimationFrame(raf);
+  const miss = missing();
+  if (miss.length) {
+    root.innerHTML = `<div class="pick"><div><b style="color:#E8ECF1">🎬 ${spec.title} lado a lado</b></div>
+      <div>Para ver as duas voltas em vídeo, escolha de novo o vídeo da GoPro (${miss.join(", ")}). Ele é tocado
+      aqui no seu aparelho e não é enviado.</div>
+      <label class="btn">Escolher o vídeo<input type="file" accept="video/*,.mp4,.mov" multiple></label></div>`;
+    root.querySelector("input").onchange = (e) => {
+      for (const f of e.target.files) store[f.name] = f;
+      if (missing().length === spec.files.length && e.target.files.length === 1 && spec.files.length === 1)
+        store[spec.files[0]] = e.target.files[0];          // nome diferente (renomeado): usa mesmo assim
+      render();
+    };
+    Streamlit.height(); return;
+  }
+  const A = spec.a, B = spec.b;
+  root.innerHTML = `<div class="hd"><b>${spec.title}</b>
+     <span class="gap" id="gap"></span>
+     <span><button id="slow">½×</button> <button id="replay">↺ repetir</button></span></div>
+   <div class="grid">${[A, B].map((s, i) => `<div class="cell"><video id="v${i}" muted playsinline preload="auto"></video>
+     <div class="hud"><span style="color:${s.color}">${s.label} · <span id="s${i}">—</span> km/h</span><span id="t${i}"></span></div></div>`).join("")}
+   </div>`;
+  vids = [A, B].map((s, i) => {
+    const v = document.getElementById("v" + i);
+    const [name, t] = locate(s.t0);
+    v.src = URL.createObjectURL(store[name]); v.dataset.t = t;
+    return v;
+  });
+  document.getElementById("replay").onclick = start;
+  document.getElementById("slow").onclick = (e) => { rate = rate === 1 ? 0.5 : 1; e.target.textContent = rate === 1 ? "½×" : "1×"; start(); };
+  Promise.all(vids.map((v) => new Promise((r) => { v.onloadedmetadata = r; }))).then(start);
+  Streamlit.height();
+}
+let t0wall = 0;
+function start() {
+  cancelAnimationFrame(raf);
+  Promise.all(vids.map((v) => new Promise((r) => { v.pause(); v.playbackRate = rate; v.onseeked = r; v.currentTime = +v.dataset.t; })))
+    .then(() => { vids.forEach((v) => v.play().catch(() => {})); t0wall = performance.now(); raf = requestAnimationFrame(tick); });
+}
+function tick() {
+  const el = (performance.now() - t0wall) / 1000 * rate;
+  const total = Math.max(spec.a.dur, spec.b.dur) + 0.6;
+  [spec.a, spec.b].forEach((s, i) => {
+    const v = vids[i];
+    if (el > s.dur && !v.paused) v.pause();                // terminou: congela no fim da curva
+    const tq = Math.min(el, s.dur);
+    const sp = interp(tq, s.t, s.v), dv = (interp(tq + .2, s.t, s.v) - interp(tq - .2, s.t, s.v)) / .4;
+    const pos = interp(tq, s.t, s.d);
+    document.getElementById("s" + i).textContent = sp.toFixed(0);
+    document.getElementById("t" + i).innerHTML = Math.abs(pos - spec.apex) < 3 ? '<span class="tag apex">ÁPICE</span>'
+      : (dv < -6 && el < s.dur ? '<span class="tag brake">FREIO</span>' : "");
+  });
+  const posA = interp(Math.min(el, spec.a.dur), spec.a.t, spec.a.d);
+  const gap = interp(posA, spec.b.d, spec.b.t) - interp(posA, spec.a.d, spec.a.t);
+  const g = document.getElementById("gap");
+  g.textContent = `${spec.b.label} ${gap >= 0 ? "+" : "−"}${Math.abs(gap).toFixed(2)} s`;
+  g.style.color = gap > 0.02 ? "#EF4E3F" : "#C8F31D";
+  if (el > total) { start(); return; }
+  raf = requestAnimationFrame(tick);
+}
+window.addEventListener("message", (e) => {
+  if (e.data && e.data.type === "streamlit:render") {
+    const s = e.data.args.spec;
+    if (JSON.stringify(s) !== JSON.stringify(spec)) { spec = s; render(); }
+  }
+});
+Streamlit.send("streamlit:componentReady", {apiVersion: 1});
+window.addEventListener("resize", () => Streamlit.height());
+</script></body></html>

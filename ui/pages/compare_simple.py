@@ -14,6 +14,7 @@ from core import library
 from ui import account
 from core.compare import combined_best, compare_laps
 from core.sections import corner_comparison, headline
+from ui.clip_view import corner_clip
 from core.track import corners_for_profile, track_key
 from ui import theme as T
 from ui.components import fmt_date, fmt_lap, html, n
@@ -98,12 +99,19 @@ def render(ctx):
         if len(full) < 2:
             st.warning(f"É preciso ter ao menos 2 voltas até {cfg.COMPARE_WINDOW_S:g} s da melhor.")
             return
-        others = sorted([l for l in full if l is not best], key=lambda l: l.lap_time_s)
-        cmp_n = st.selectbox(f"Contra a sua melhor volta (V{best.number} · {fmt_lap(best.lap_time_s)})",
-                             [l.number for l in others], format_func=lambda k: _lap_label(
+        allv = sorted(full, key=lambda l: l.lap_time_s)
+        c1, c2 = st.columns(2)
+        ref_n = c1.selectbox("Volta de referência", [l.number for l in allv], key="cmp_ref",
+                             format_func=lambda k: _lap_label(next(l for l in allv if l.number == k), best))
+        ref_lap = next(l for l in allv if l.number == ref_n)
+        others = [l for l in allv if l.number != ref_n]
+        if st.session_state.get("cmp_simple") not in [l.number for l in others]:
+            st.session_state.pop("cmp_simple", None)
+        cmp_n = c2.selectbox("Comparar com", [l.number for l in others], format_func=lambda k: _lap_label(
                                  next(l for l in others if l.number == k), best), key="cmp_simple")
-        ref_lap, cmp_lap = best, next(l for l in full if l.number == cmp_n)
-        ref_label, cmp_label = f"V{best.number} (melhor)", f"V{cmp_n}"
+        cmp_lap = next(l for l in full if l.number == cmp_n)
+        ref_label = f"V{ref_n} (melhor)" if ref_n == best.number else f"V{ref_n}"
+        cmp_label = f"V{cmp_n}"
         rest = [l for l in others if l.number != cmp_n]
         extra_n = st.multiselect("Mais voltas no gráfico (opcional)", [l.number for l in rest], max_selections=2, placeholder="Escolher voltas",
                                  key="cmp_extra", format_func=lambda k: _lap_label(
@@ -127,7 +135,7 @@ def render(ctx):
                 da, db = "A", "B"
             who_a, who_b = f"{who_a} · {da}", f"{who_b} · {db}"
         c1, c2, c3 = st.columns([1, 1, 0.35])
-        valid_a = sorted([l for l in ctx.laps if not l.setup_only], key=lambda l: l.lap_time_s)
+        valid_a = sorted([l for l in ctx.laps if l.include or not l.setup_only], key=lambda l: l.lap_time_s)
         valid_b = sorted([l for l in laps_b if not l.setup_only], key=lambda l: l.lap_time_s)
         na = c1.selectbox(f"Volta de {who_a}", [l.number for l in valid_a], key="cmpA",
                           format_func=lambda k: _lap_label(next(l for l in valid_a if l.number == k), best))
@@ -187,12 +195,21 @@ def render(ctx):
     with tabs[2]:
         html('<div class="vr-sub">Curvas ordenadas pelo tempo que a volta comparada perdeu.</div>')
         st.plotly_chart(loss_bars(ctab, cmp_label), width="stretch", theme=None, config=cfg_plot)
+        same_session = cmp_s is None
         for r in ctab.sort_values("saldo", ascending=False).itertuples():
             if abs(r.saldo) < 0.03:
                 continue
             cor = T.RED if r.saldo > 0 else T.LIME
             verb = "perdeu" if r.saldo > 0 else "ganhou"
+            c = r.coach
+            tipo = f' <span style="color:#AEB6C2">· {r.tipo}</span>' if isinstance(r.tipo, str) and "à" in r.tipo else ""
             html(f'<div class="vr-card" style="margin-bottom:8px;border-left:3px solid {cor}">'
-                 f'<b style="font-family:{T.FONT_HEAD};font-size:20px;font-style:italic">{r.curva}</b> '
+                 f'<b style="font-family:{T.FONT_HEAD};font-size:20px;font-style:italic">{r.curva}</b>{tipo} '
                  f'<span class="mono" style="color:{cor};font-weight:700">{cmp_label} {verb} {n(abs(r.saldo))} s</span>'
-                 f'<div style="margin-top:4px;color:#C9CFD8">{r.leitura}</div></div>')
+                 f'<div style="margin-top:6px"><span class="vr-eyebrow" style="color:{T.CYAN}">ENTRADA</span> {c["entrada"]}</div>'
+                 f'<div><span class="vr-eyebrow" style="color:{T.AMBER}">ÁPICE</span> {c["apice"]}</div>'
+                 f'<div><span class="vr-eyebrow" style="color:{T.LIME}">SAÍDA</span> {c["saida"]}</div>'
+                 f'<div style="margin-top:6px;font-weight:600">→ {c["acao"]}</div></div>')
+            if same_session:
+                corner_clip(ctx, comp, next(k for k in corners if k.label == r.curva), ref_lap, cmp_lap,
+                            ref_label, cmp_label, key="cmp")

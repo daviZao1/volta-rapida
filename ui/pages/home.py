@@ -74,6 +74,9 @@ def render(ctx):
             st.button(f"Ver {it['label']} →", key=f"go_home{i}", on_click=go_to_corner, args=(it["corner"],),
                       width="stretch")
 
+    # ---------- as voltas analisadas ----------
+    laps_overview(ctx)
+
     # ---------- mapa de foco ----------
     if ctx.gps:
         section("Mapa de foco", "O papel de cada curva na próxima sessão.")
@@ -88,6 +91,38 @@ def render(ctx):
                        file_name=f"volta-rapida-{(ctx.session.metadata.session or 'sessao').replace(' ', '_')}.html",
                        mime="text/html", width="stretch", key="dl_onepage",
                        help="Abre em qualquer celular ou PC. Para PDF: abrir › Compartilhar/Imprimir › Salvar como PDF.")
+
+
+def laps_overview(ctx):
+    """Ranking das voltas analisadas e, para cada uma, as 2 curvas onde mais perdeu para a melhor."""
+    best = ctx.best
+    laps = sorted([l for l in ctx.laps if l.include], key=lambda l: l.lap_time_s)
+    out = [l for l in ctx.laps if not l.include]
+    sub = (f"As {len(laps)} voltas mais rápidas entram na análise"
+           + (f"; {len(out)} ficaram de fora (lentas, box ou incompletas)." if out else "."))
+    section("As voltas analisadas", sub)
+    loss = ctx.stats.loss_matrix()
+    rows = []
+    for i, l in enumerate(laps, 1):
+        gap = l.lap_time_s - best.lap_time_s
+        if l.number == best.number:
+            note = "Referência: a volta mais rápida da sessão."
+        elif l.number in loss.index:
+            r = loss.loc[l.number].sort_values(ascending=False)
+            worst = [f"<b>{k}</b> +{n(v, 2)} s" for k, v in r.head(2).items() if v > 0.03]
+            gain = [f"{k} −{n(-v, 2)} s" for k, v in r.sort_values().head(1).items() if v < -0.03]
+            note = ("Perdeu em " + " e ".join(worst) if worst else "Perda espalhada pela volta") + \
+                   (f" · foi melhor em {gain[0]}" if gain else "") + "."
+        else:
+            note = ""
+        col = T.LIME if i == 1 else (T.TEXT if gap < 0.5 else T.AMBER)
+        rows.append(f'<div style="display:flex;gap:12px;align-items:baseline;padding:8px 0;border-bottom:1px solid #1E232B">'
+                    f'<span class="mono" style="width:22px;color:{T.MUTED}">{i}º</span>'
+                    f'<b style="width:38px">V{l.number}</b>'
+                    f'<span class="mono" style="width:86px;color:{col};font-weight:700">{fmt_lap(l.lap_time_s)}</span>'
+                    f'<span class="mono" style="width:70px;color:{T.MUTED}">{"" if i == 1 else "+" + n(gap, 2)}</span>'
+                    f'<span style="flex:1;font-size:14px">{note}</span></div>')
+    html('<div class="vr-card">' + "".join(rows) + "</div>")
 
 
 ROLE_COLOR = {FOCUS_WORK: T.RED, FOCUS_REPEAT: T.AMBER, FOCUS_KEEP: T.LIME_DATA}

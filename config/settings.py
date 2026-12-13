@@ -16,3 +16,6 @@ ENABLE_CAMERA = False
 # Contas e planos: "off" (sem login) · "local" (teste, contas num arquivo no servidor) · "supabase" (produção).
 # No Streamlit Cloud dá para trocar sem mexer no código: Settings › Secrets › ACCESS_MODE = "supabase".
 ACCESS_MODE = "local"
+
+# Vídeo (GoPro / vídeo com velocímetro): quantas voltas mais rápidas entram na análise.
+TOP_LAPS_VIDEO = 5

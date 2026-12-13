@@ -56,6 +56,7 @@ def overlay_source():
         try:
             res = read_overlay(path, reg, progress=lambda p, msg: bar.progress(p, msg))
             tel = to_telemetry(res, up.name)
+            tel["video_path"] = str(path)
         except OverlayError as e:
             bar.empty()
             st.error(str(e))

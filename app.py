@@ -28,7 +28,7 @@ from core.access import file_hash as access_file_hash, telemetry_hash
 from ui import account
 from ui.context import build_ctx
 from ui.loaders import load_csv
-from ui.pages import coach, compare_simple, extras, file_page, home, laps_simple
+from ui.pages import braking_page, coach, compare_simple, dna, extras, file_page, home, laps_simple
 from ui.video_server import ensure_server, video_sources
 from viz.track_map import ensure_plotly_js
 
@@ -233,6 +233,14 @@ if free_example:
          'abra <b>Nova sessão</b> acima.</div>')
 if chapters:
     ctx.extras["video"] = {"port": ensure_server(), "sources": video_sources(chapters)}
+# vídeo para os clipes "curva lado a lado"
+if tel_in is not None and tel_in.get("video_path") and Path(tel_in["video_path"]).exists():
+    ctx.extras["clip"] = {"mode": "server", "chapters": [(tel_in["video_path"], 0.0)]}
+elif chapters:
+    ctx.extras["clip"] = {"mode": "server", "chapters": list(chapters)}
+elif tel_in is not None and tel_in.get("files") and not tel_in.get("overlay"):
+    ctx.extras["clip"] = {"mode": "browser", "names": list(tel_in["files"]),
+                          "starts": list(tel_in.get("file_starts") or [0.0])}
 
 # ---------------------------------------------------------------- navegação
 # Telas principais: só o que o piloto precisa. O resto fica guardado em EXTRAS.
@@ -244,12 +252,16 @@ if ctx.ready:
     sub["comparar"] = "volta x melhor"
 sub["voltas"] = f"{len(ctx.laps)} voltas"
 sub["extras"] = "detalhes"
+sub["dna"] = "seu estilo"
+sub["frenagem"] = "onde e quanto freia"
 
 PAGES = {
     "resumo": ("RESUMO", home.render),
     "curvas": ("CURVAS", coach.render),
     "voltas": ("VOLTAS", laps_simple.render),
     "comparar": ("COMPARAR", compare_simple.render),
+    "dna": ("DNA", dna.render),
+    "frenagem": ("FRENAGEM", braking_page.render),
     "extras": ("EXTRAS", extras.render),
 }
 if st.session_state.get("nav") not in PAGES:

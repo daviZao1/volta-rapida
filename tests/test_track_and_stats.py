@@ -29,12 +29,12 @@ def base(tmp_path_factory):
 
 def test_track_saved_and_stable(base):
     s, laps, best, bp, corners = base
-    assert len(corners) == 8
+    assert len(corners) == 10                     # Guapimirim K2 pelo traçado: 10 curvas
     assert track_mod.load_track("GuapimirimK2") is not None          # gravou a pista
     # a mesma curva cai no mesmo lugar (±15 m) em outra volta
     p24 = lap_profile(s, laps[23])
     c24 = track_mod.corners_for_profile(s, p24, bp)
-    assert [c.number for c in c24] == list(range(1, 9))
+    assert [c.number for c in c24] == list(range(1, 11))
     assert all(abs(a.apex_m - b.apex_m) < 15 for a, b in zip(corners, c24))
 
 
@@ -72,7 +72,7 @@ def test_corner_stats(base):
     assert ct["time_s"].is_monotonic_increasing and ct.iloc[0]["vs_ideal_s"] == 0
     assert (st.per_lap.loc[st.per_lap["lap"] == best.number, "loss_s"].abs() < 1e-9).all()
     summ = st.summary()
-    assert len(summ) == 8 and summ["perda_media_s"].is_monotonic_decreasing
+    assert len(summ) == 10 and summ["perda_media_s"].is_monotonic_decreasing
     for fig in (corner_speed_chart(st, 5), corner_loss_bars(summ),
                 corner_highlight_map(bp, corners, {7: "#eb6263"})):
         assert len(fig.data) > 0
