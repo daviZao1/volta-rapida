@@ -229,3 +229,85 @@ def laps_frame(laps: list[Lap]) -> pd.DataFrame:
             "motivo": l.reason,
         })
     return pd.DataFrame(rows)
+
+
+# ---------------------------------------------------------------------------
+# 3. Bater com o cronômetro oficial (LapTime, Mylaps, cronometragem do kartódromo)
+# ---------------------------------------------------------------------------
+def parse_official(text: str) -> dict[int, float]:
+    """
+    Tempos oficiais colados pelo piloto. Aceita linhas como "17 36.728", "V17 0:36,728",
+    "17 - 36.728" ou só os tempos em ordem ("36.728 / 38.192 ...", numerados a partir de 1).
+    """
+    import re
+    out: dict[int, float] = {}
+    loose: list[float] = []
+    for raw in re.split(r"[\n;]+", text or ""):
+        s = raw.strip().replace(",", ".")
+        if not s:
+            continue
+        times = re.findall(r"(?:(\d+):)?(\d{1,3}\.\d{1,3})", s)
+        nums = re.findall(r"(?:^|[^\d.:])[vV]?\.?\s*(\d{1,3})(?=\s|[^\d.:]|$)", " " + s)
+        vals = [(int(m) * 60 if m else 0) + float(x) for m, x in times]
+        if len(vals) == 1 and nums:
+            out[int(nums[0])] = vals[0]
+        else:
+            loose += vals
+    if not out and loose:
+        out = {i + 1: v for i, v in enumerate(loose)}
+    return {k: v for k, v in out.items() if 10 < v < 600}
+
+
+def fit_official(data: pd.DataFrame, official: dict[int, float]) -> dict | None:
+    """
+    Acha ONDE fica a linha de chegada do cronômetro oficial: testa a linha em cada metro da volta e
+    fica com a posição cujos tempos de volta mais batem com os oficiais (e qual volta oficial é
+    a 1ª volta completa do vídeo). Precisa de >= 3 voltas oficiais que estejam no vídeo.
+    Retorna {"finish", "first_lap", "err_s", "laps"} ou None.
+    """
+    from core.distance import to_local_xy
+    if len(official) < 3:
+        return None
+    t = data["time_s"].to_numpy()
+    lat, lon = data["lat"].to_numpy(), data["lon"].to_numpy()
+    x, y = to_local_xy(lat, lon, float(np.nanmean(lat)), float(np.nanmean(lon)))
+    cr = crossings_from_gps(data, auto_finish_line(data))
+    if len(cr) < 3:
+        return None
+    k = int(np.argmin(np.abs(np.diff(cr) - np.median(np.diff(cr)))))      # volta "típica" de referência
+    m = (t >= cr[k]) & (t <= cr[k + 1])
+    rx, ry = x[m], y[m]
+    rs = np.concatenate([[0], np.cumsum(np.hypot(np.diff(rx), np.diff(ry)))])
+    L = float(rs[-1])
+    if L < 50:
+        return None
+    # progresso contínuo na pista (metros), procurando o ponto mais próximo perto do anterior
+    s = np.zeros(len(t))
+    prev = None
+    for i in range(len(t)):
+        dd = np.hypot(rx - x[i], ry - y[i])
+        if prev is not None:
+            dd = np.where(np.abs(((rs - prev + L / 2) % L) - L / 2) < 25, dd, dd + 1e3)
+        j = int(np.argmin(dd))
+        s[i] = rs[j]
+        prev = s[i]
+    D = np.maximum.accumulate(np.unwrap(s / L * 2 * np.pi) / (2 * np.pi) * L)
+    best = None
+    nums = sorted(official)
+    for s0 in np.arange(0, L, 1.0):
+        ks = np.arange(np.ceil((D[0] - s0) / L), np.floor((D[-1] - s0) / L) + 1)
+        if len(ks) < 3:
+            continue
+        tc = np.interp(s0 + ks * L, D, t)
+        laps = np.diff(tc)
+        for first in range(nums[0] - len(laps) + 1, nums[-1] + 1):
+            e = [abs(laps[j] - official[j + first]) for j in range(len(laps)) if (j + first) in official]
+            if len(e) >= 3:
+                err = float(np.mean(e))
+                if best is None or err < best[0]:
+                    best = (err, s0, first, tc[0], laps)
+    if best is None:
+        return None
+    err, s0, first, t_line, laps = best
+    return {"finish": finish_line_at(data, float(t_line)), "first_lap": int(first), "err_s": err,
+            "laps": [round(float(v), 3) for v in laps], "line_m": float(s0)}

@@ -37,3 +37,9 @@ def test_laps_found():
     for g in got:
         assert min(abs(g - x) for x in laps) < 0.25
     assert abs(vs.best.time_s - 19.8) < 0.25
+
+
+def test_parse_official():
+    from core.laps import parse_official
+    assert parse_official("V.19 0:37.212\nV.18 0:38,192\n17 36.728") == {19: 37.212, 18: 38.192, 17: 36.728}
+    assert parse_official("36.728 / 38.192") == {1: 36.728, 2: 38.192}

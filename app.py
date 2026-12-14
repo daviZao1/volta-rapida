@@ -16,6 +16,7 @@ import streamlit as st
 
 from config import settings as cfg
 from core.gopro import GoProError, chapter_order
+from core.laps import fit_official, parse_official
 from core.gopro_session import load_gopro_session, session_from_telemetry, telemetry_from_browser
 from core.laps import best_lap, build_laps
 from ui.gopro_reader import gopro_reader
@@ -59,7 +60,8 @@ def _gopro_from_browser(tel: dict, track_name: str):
     if tel.get("gps_kind") == "overlay":
         # vídeo com telemetria desenhada: posição fictícia, então a pista nunca se mistura com uma real
         track_name = f"{track_name} (vídeo)" if track_name else f"Pista do vídeo {telemetry_hash(tel)[:6]}"
-    stamp = (tel.get("stamp") or tel.get("utc"), tel.get("video_duration_s"), track_name)
+    official_txt = st.session_state.get("_official", {}).get(tel.get("stamp") or tel.get("utc") or "x", "")
+    stamp = (tel.get("stamp") or tel.get("utc"), tel.get("video_duration_s"), track_name, official_txt)
     cache = st.session_state.get("_gopro_cache")
     if cache and cache[0] == stamp:
         return cache[1], cache[2]
@@ -68,7 +70,19 @@ def _gopro_from_browser(tel: dict, track_name: str):
     if tel.get("exemplo"):
         name = "Exemplo GoPro (simulado)"
     with st.spinner("Montando as voltas pelo GPS…"):
-        session = session_from_telemetry(telemetry_from_browser(tel), name, track_name or None)
+        gp = telemetry_from_browser(tel)
+        session = session_from_telemetry(gp, name, track_name or None)
+        official = parse_official(official_txt) if official_txt else {}
+        if official:
+            fit = fit_official(session.data, official)
+            if fit:
+                # linha de chegada onde fica a do cronômetro oficial; voltas com a numeração oficial
+                session = session_from_telemetry(gp, name, track_name or None, fit["finish"])
+                session.metadata.raw["OfficialLaps"] = [json.dumps(official)]
+                session.metadata.raw["OfficialFit"] = [json.dumps({k: fit[k] for k in ("err_s", "first_lap", "line_m")})]
+            else:
+                session.metadata.raw["OfficialFit"] = [json.dumps({"erro": True})]
+    session.metadata.raw["SessionKey"] = [str(tel.get("stamp") or tel.get("utc") or "x")]
     st.session_state["_gopro_cache"] = (stamp, session, name)
     return session, name
 
@@ -249,7 +263,7 @@ if tel_in is not None and tel_in.get("video_path") and Path(tel_in["video_path"]
     ctx.extras["clip"] = {"mode": "server", "chapters": [(tel_in["video_path"], 0.0)]}
 elif chapters:
     ctx.extras["clip"] = {"mode": "server", "chapters": list(chapters)}
-elif tel_in is not None and tel_in.get("files") and not tel_in.get("overlay"):
+elif tel_in is not None and tel_in.get("files"):
     ctx.extras["clip"] = {"mode": "browser", "names": list(tel_in["files"]),
                           "starts": list(tel_in.get("file_starts") or [0.0])}
 

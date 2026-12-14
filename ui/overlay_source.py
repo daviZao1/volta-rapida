@@ -1,67 +1,37 @@
 """
-Fonte "Vídeo com velocímetro na tela": para vídeos que perderam a telemetria (Instagram, TikTok,
-WhatsApp) mas mostram velocímetro e mapa desenhados. O servidor lê os números da imagem.
+Fonte "Vídeo com velocímetro na tela": vídeos sem a telemetria da câmera (Quik com medidores,
+Instagram, TikTok, WhatsApp) mas com velocímetro e mapa desenhados na imagem.
+O vídeo é lido NO APARELHO do piloto (ui/overlay_reader): só as máscaras dos números e a posição
+do ponto no mapa vêm para o servidor, então não há limite de tamanho do vídeo.
 """
-import hashlib
-import tempfile
-from pathlib import Path
-
 import streamlit as st
 
-from core.overlay import PRESETS, OverlayError, Regions, frame_at, preview, read_overlay, to_telemetry, video_info
+from core.overlay import PRESETS, OverlayError, from_browser, to_telemetry
 from ui.components import html
-
-
-def _regions_controls(base: Regions, info: dict) -> Regions:
-    if not st.toggle("Ajustar as regiões", key="ov_adjust",
-                     help="Se o velocímetro ou o mapa do seu vídeo ficam em outro lugar da tela."):
-        return base
-    out = {}
-    for which, label in (("speed", "Velocímetro (só os números)"), ("map", "Mapa da pista")):
-        x0, y0, x1, y1 = getattr(base, which)
-        c1, c2 = st.columns(2)
-        xs = c1.slider(f"{label} · horizontal (%)", 0, 100, (round(x0 * 100), round(x1 * 100)), key=f"ov_{which}_x")
-        ys = c2.slider(f"{label} · vertical (%)", 0, 100, (round(y0 * 100), round(y1 * 100)), key=f"ov_{which}_y")
-        out[which] = (xs[0] / 100, ys[0] / 100, xs[1] / 100, ys[1] / 100)
-    return Regions(**out)
+from ui.overlay_reader import overlay_reader
 
 
 def overlay_source():
     """Retorna (telemetria, nome da pista) quando o vídeo já foi lido; senão (None, "")."""
-    html('<div class="vr-sub">Para vídeo que passou por rede social ou WhatsApp e perdeu a telemetria, mas '
-         'ainda mostra o <b>velocímetro</b> e o <b>mapa da pista</b> desenhados na imagem. O resultado é '
-         'aproximado (velocidade em km/h inteiros). Se tiver o arquivo original da câmera, use a opção GoPro.</div>')
-    up = st.file_uploader("Vídeo (MP4 ou MOV)", type=["mp4", "mov", "m4v"], key="ov_file")
+    html('<div class="vr-sub">Para vídeo que <b>mostra velocímetro e mapa da pista desenhados na imagem</b> '
+         '(ex.: exportado do Quik com medidores, ou baixado de rede social). Vídeo de qualquer tamanho: ele é lido '
+         'no seu aparelho e não é enviado. Resultado aproximado (km/h inteiros).</div>')
     track = st.text_input("Nome da pista (opcional)", key="ov_track")
-    if up is None:
+    presets = {k: {"speed": list(r.speed), "map": list(r.map)} for k, r in PRESETS.items()}
+    val = overlay_reader(presets, key="ov_reader")
+    if not val or val.get("kind") != "overlay_raw":
         return None, ""
-    data = up.getvalue()
-    vid = hashlib.md5(data[:2_000_000] + str(len(data)).encode()).hexdigest()[:12]
-    path = Path(tempfile.gettempdir()) / f"vr_overlay_{vid}{Path(up.name).suffix.lower()}"
-    if not path.exists():
-        path.write_bytes(data)
-    info = video_info(path)
-    preset = st.selectbox("Tipo de overlay", list(PRESETS), key="ov_preset")
-    reg = _regions_controls(PRESETS[preset], info)
-    frame = frame_at(path, info["duration_s"] * 0.5)
-    if frame is not None:
-        st.image(preview(frame, reg), caption="Verde: velocímetro · laranja: mapa. As caixas precisam cobrir "
-                                              "os números e o mapa.", width="stretch")
-    key = (vid, reg.speed, reg.map)
     cache = st.session_state.get("_ov_cache")
-    if cache and cache[0] == key:
+    if cache and cache[0] == val["stamp"]:
         return cache[1], track.strip()
-    if st.button("Ler a telemetria do vídeo", type="primary", width="stretch", key="ov_go"):
-        bar = st.progress(0.0, "Lendo o vídeo…")
+    with st.spinner("Lendo os números do velocímetro…"):
         try:
-            res = read_overlay(path, reg, progress=lambda p, msg: bar.progress(p, msg))
-            tel = to_telemetry(res, up.name)
-            tel["video_path"] = str(path)
+            res = from_browser(val)
+            tel = to_telemetry(res, (val.get("files") or ["video.mp4"])[0])
         except OverlayError as e:
-            bar.empty()
             st.error(str(e))
             return None, ""
-        bar.progress(1.0, "Pronto")
-        st.session_state["_ov_cache"] = (key, tel)
-        st.rerun()
-    return None, ""
+    tel["files"] = list(val.get("files") or [])
+    tel["file_starts"] = list(val.get("file_starts") or [0.0])
+    st.session_state["_ov_cache"] = (val["stamp"], tel)
+    return tel, track.strip()

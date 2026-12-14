@@ -42,7 +42,8 @@ class Regions:
 
 
 PRESETS = {
-    "GoPro Quik (velocímetro em cima à esquerda, mapa embaixo à esquerda)": Regions(),
+    "Mapa embaixo à esquerda": Regions(),
+    "Mapa embaixo à direita": Regions(map=(0.70, 0.60, 0.95, 1.0)),
 }
 
 
@@ -87,10 +88,16 @@ def preview(frame: np.ndarray, reg: Regions) -> np.ndarray:
 # ----------------------------------------------------------------------------- velocímetro
 def digit_mask(crop: np.ndarray) -> tuple[np.ndarray, list[tuple[int, int, int, int]]]:
     """Pixels brancos com altura de dígito (o fundo claro do vídeo fica de fora). Retorna máscara e caixas."""
+    if crop.ndim == 2:                       # já é a máscara de branco (lida no navegador)
+        return digit_boxes(crop.astype(np.uint8))
     hsv = cv2.cvtColor(crop, cv2.COLOR_BGR2HSV)
     m = ((hsv[..., 1] < 50) & (hsv[..., 2] > 225)).astype(np.uint8)
+    return digit_boxes(m)
+
+
+def digit_boxes(m: np.ndarray) -> tuple[np.ndarray, list[tuple[int, int, int, int]]]:
     n, lab, st, _ = cv2.connectedComponentsWithStats(m)
-    hh = crop.shape[0]
+    hh = m.shape[0]
     keep = np.zeros_like(m)
     boxes = []
     for k in range(1, n):
@@ -220,6 +227,31 @@ def read_overlay(path: str | Path, reg: Regions | None = None, fps_read: float =
     if df["x"].notna().mean() < 0.5:
         raise OverlayError("Não achei o ponto do kart no mapa. Ajuste a região do mapa.")
     return OverlayResult(df, fps_read, info["duration_s"], notes)
+
+
+def from_browser(p: dict) -> OverlayResult:
+    """Leitura feita no aparelho (ui/overlay_reader): máscaras do velocímetro + ponto do mapa por quadro."""
+    import base64
+    sw, sh = int(p["sw"]), int(p["sh"])
+    bpf = (sw * sh + 7) // 8
+    raw = np.frombuffer(base64.b64decode(p["speed"]), np.uint8)
+    n = min(len(raw) // bpf, len(p["t"]))
+    if n < 20:
+        raise OverlayError("Vídeo curto demais.")
+    bits = np.unpackbits(raw[:n * bpf].reshape(n, bpf), axis=1)[:, :sw * sh]
+    masks = bits.reshape(n, sh, sw)
+    reader = DigitReader()
+    idx = np.linspace(0, n - 1, min(160, n)).astype(int)
+    if reader.calibrate([masks[k] for k in idx]) < 6:
+        raise OverlayError("Não consegui ler o velocímetro. Ajuste a caixa verde para cobrir só os números.")
+    rows = [{"t": float(p["t"][i]), "x": np.nan if p["x"][i] is None else float(p["x"][i]),
+             "y": np.nan if p["y"][i] is None else float(p["y"][i]), "kmh": reader.read(masks[i])} for i in range(n)]
+    df = pd.DataFrame(rows)
+    if df["x"].notna().mean() < 0.5:
+        raise OverlayError("Não achei o ponto do kart no mapa. Ajuste a caixa laranja para cobrir o mapa.")
+    notes = [f"Velocidade lida em {df['kmh'].notna().mean():.0%} dos quadros; ponto do mapa em "
+             f"{df['x'].notna().mean():.0%}."]
+    return OverlayResult(df, 10.0, float(sum(p.get("durations") or [df["t"].iloc[-1]])), notes)
 
 
 def _savgol(y: np.ndarray, win: int) -> np.ndarray:

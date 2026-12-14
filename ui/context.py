@@ -99,6 +99,24 @@ def select_top_laps(laps, n: int) -> None:
         l.include = l.number in top
 
 
+def renumber_official(session, laps):
+    """Com os tempos do cronômetro oficial, as voltas recebem a MESMA numeração do LapTime."""
+    import json
+    raw = session.metadata.raw.get("OfficialLaps")
+    if not raw:
+        return
+    off = {int(k): float(v) for k, v in json.loads(raw[0]).items()}
+    best = None
+    for shift in range(-len(laps) - 5, max(off) + 5):
+        e = [abs(l.lap_time_s - off[l.number + shift]) for l in laps if (l.number + shift) in off]
+        if len(e) >= 3 and (best is None or np.mean(e) < best[0]):
+            best = (float(np.mean(e)), shift)
+    if best:
+        for l in laps:
+            l.number += best[1]
+            l.official_s = off.get(l.number)
+
+
 def build_ctx(session: Session, name: str) -> Ctx:
     key = _sig(session, name)
     cache = st.session_state.setdefault("_ctx_cache", {})
@@ -106,6 +124,7 @@ def build_ctx(session: Session, name: str) -> Ctx:
         return cache[key]
 
     laps = build_laps(session)
+    renumber_official(session, laps)
     remember_finish_line(session)
     notes = load_notes(name)
     apply_notes(laps, notes)
