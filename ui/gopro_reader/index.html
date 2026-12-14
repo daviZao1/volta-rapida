@@ -13,11 +13,11 @@ input{display:none}
 .err{color:#EF4E3F} .ok{color:#C8F31D}
 </style></head><body>
 <div class="drop" id="drop">
-  <label class="btn" for="f">🎥 Escolher vídeo(s) da GoPro</label>
-  <input id="f" type="file" accept=".mp4,.MP4,.mov,.MOV,video/mp4,video/quicktime" multiple>
-  <div class="hint">O vídeo <b>não é enviado</b>: só a telemetria (GPS, acelerômetro, giroscópio) é lida aqui no seu
-  aparelho. Use o arquivo original do cartão (GX01…MP4). Vários capítulos? Selecione todos.<br>
-  iPhone: escolha pelo app <b>Arquivos</b> (a Fototeca converte o vídeo e apaga a telemetria).</div>
+  <label class="btn" for="f">🎥 Escolher o vídeo</label>
+  <input id="f" type="file" accept="video/*,.mp4,.MP4,.mov,.MOV,.360,.m4v,.avi,.mkv,.webm" multiple>
+  <div class="hint">Qualquer vídeo da volta: original da GoPro, exportado do Quik/GoPro Player, celular, editado.
+  O vídeo <b>não é enviado</b>, é analisado aqui no seu aparelho. Com o arquivo original da GoPro (GX01…MP4) a
+  análise usa o GPS da câmera; nos outros, a análise é feita pela imagem. Vários capítulos? Selecione todos.</div>
   <div class="bar" id="bar"><i id="fill"></i></div>
   <div class="msg" id="msg"></div>
 </div>
@@ -34,8 +34,10 @@ const fileReader = (file) => ({ size: file.size,
   read: async (o, n) => new Uint8Array(await file.slice(o, Math.min(o + n, file.size)).arrayBuffer()) });
 
 async function handle(list) {
-  const files = Array.from(list || []).filter((f) => /\.(mp4|mov)$/i.test(f.name));
+  const files = Array.from(list || []);
   if (!files.length) return;
+  // guarda os arquivos na página: o player "lado a lado" usa o mesmo vídeo sem pedir de novo
+  try { const st = window.parent.__vrClipFiles = window.parent.__vrClipFiles || {}; files.forEach((f) => { st[f.name] = f; }); } catch (e) {}
   msg.className = "msg"; msg.textContent = "Lendo a telemetria de " + files.map((f) => f.name).join(", ") + "…";
   bar.style.display = "block"; fill.style.width = "0%"; height();
   const t0 = performance.now();
@@ -50,10 +52,19 @@ async function handle(list) {
     r.stamp = Date.now();
     send("streamlit:setComponentValue", {value: r, dataType: "json"});
   } catch (e) {
+    if (e.message === "SEM_TELEMETRIA" || e.message === "SEM_GPS" || /MP4|box|moov|ftyp/i.test(e.message || "")) {
+      try { await visual(files, e.message); } catch (e2) {
+        msg.className = "msg err";
+        msg.textContent = "Não consegui abrir esse vídeo aqui no navegador (" + e2.message + "). Tente exportar em MP4 (H.264).";
+      }
+      bar.style.display = "none"; height(); return;
+    }
     msg.className = "msg err";
     if (e.message === "SEM_TELEMETRIA")
       msg.textContent = "“" + (e.file || "") + "” não tem a telemetria da GoPro. Isso acontece quando o vídeo passou por " +
-        "um app (WhatsApp, CapCut, Quik, galeria) ou é de outra câmera. Use o arquivo original do cartão (GX01…MP4).";
+        "um app (WhatsApp, CapCut, Quik, galeria) ou é de outra câmera. Use o arquivo original do cartão (GX01…MP4)." +
+        (/player_export/i.test(e.file || "") ? " Exportou pelo GoPro Player? Marque “Manter dados GPMF” (Retain GPMF data) " +
+        "na exportação, ou envie o arquivo .360 original." : "");
     else if (e.message === "SEM_GPS")
       msg.textContent = "O vídeo tem telemetria, mas sem GPS. Ligue o GPS da câmera (Preferências › Regional › GPS) e " +
         "espere o sinal antes de gravar. A HERO12 não tem GPS.";
@@ -61,6 +72,93 @@ async function handle(list) {
   }
   bar.style.display = "none"; height();
 }
+// ---------- vídeo sem GPS: amostra a imagem (quadros pequenos em tons de cinza) ----------
+const VW = 80, VH = 45, BW = 128, BH = 72, B0 = 6, B1 = 33;   // quadro p/ reconhecer o lugar + faixa do horizonte p/ medir o giro
+function b64(u8) { let s = ""; for (let i = 0; i < u8.length; i += 32768) s += String.fromCharCode.apply(null, u8.subarray(i, i + 32768)); return btoa(s); }
+function loadVideo(file) {
+  return new Promise((ok, bad) => {
+    const v = document.createElement("video"); v.muted = true; v.playsInline = true; v.preload = "auto";
+    v.onloadedmetadata = () => ok(v); v.onerror = () => bad(new Error("formato não suportado pelo navegador"));
+    v.src = URL.createObjectURL(file);
+  });
+}
+async function sampleFile(file, fps, onp, thumbs) {
+  const v = await loadVideo(file);
+  const dur = v.duration, cv = document.createElement("canvas"); cv.width = VW; cv.height = VH;
+  const cx = cv.getContext("2d", {willReadFrequently: true});
+  // redução em etapas (cada uma no máx. ÷2–÷3) para não serrilhar a imagem
+  const mk = (w, h) => { const c = document.createElement("canvas"); c.width = w; c.height = h;
+    const x = c.getContext("2d", {willReadFrequently: true}); x.imageSmoothingEnabled = true; x.imageSmoothingQuality = "high"; return [c, x]; };
+  const steps = []; { let w = v.videoWidth, h = v.videoHeight; while (w > 320) { w = Math.round(w / 2); h = Math.round(h / 2); steps.push(mk(w, h)); } }
+  const down = () => { let src = v; for (const [c, x] of steps) { x.drawImage(src, 0, 0, c.width, c.height); src = c; } return src; };
+  cx.imageSmoothingEnabled = true; cx.imageSmoothingQuality = "high";
+  const cb2 = document.createElement("canvas"); cb2.width = BW; cb2.height = BH;
+  const cbx = cb2.getContext("2d", {willReadFrequently: true});
+  cbx.imageSmoothingEnabled = true; cbx.imageSmoothingQuality = "high";
+  const bands = [];
+  const big = document.createElement("canvas"), bx = big.getContext("2d");
+  big.width = 640; big.height = Math.round(640 * v.videoHeight / v.videoWidth);
+  const ts = [], frames = [];
+  const grab = (t) => {
+    const sm = down();
+    cx.drawImage(sm, 0, 0, VW, VH);
+    const d = cx.getImageData(0, 0, VW, VH).data, g = new Uint8Array(VW * VH);
+    for (let i = 0, j = 0; j < g.length; i += 4, j++) g[j] = (d[i] * 77 + d[i + 1] * 150 + d[i + 2] * 29) >> 8;
+    ts.push(+t.toFixed(3)); frames.push(g);
+    cbx.drawImage(sm, 0, 0, BW, BH);
+    const e = cbx.getImageData(0, B0, BW, B1 - B0).data, bb = new Uint8Array(BW * (B1 - B0));
+    for (let i = 0, j = 0; j < bb.length; i += 4, j++) bb[j] = (e[i] * 77 + e[i + 1] * 150 + e[i + 2] * 29) >> 8;
+    bands.push(bb);
+  };
+  const shot = () => { bx.drawImage(v, 0, 0, big.width, big.height); thumbs.push(big.toDataURL("image/jpeg", 0.85).split(",")[1]); };
+  const thumbAt = [0.3, 0.5, 0.7].map((f) => f * dur);
+  if ("requestVideoFrameCallback" in HTMLVideoElement.prototype) {
+    // toca acelerado e pega os quadros no caminho (bem mais rápido que procurar quadro a quadro)
+    await new Promise((done) => {
+      let next = 0;
+      const cb = (now, meta) => {
+        const t = meta.mediaTime;
+        if (t >= next) { grab(t); next = t + 1 / fps; onp(Math.min(t / dur, 1)); }
+        if (thumbAt.length && t >= thumbAt[0]) { thumbAt.shift(); shot(); }
+        if (!v.ended) v.requestVideoFrameCallback(cb);
+      };
+      v.onended = () => done();
+      v.requestVideoFrameCallback(cb);
+      v.playbackRate = 6;
+      v.play().catch(() => { v.playbackRate = 1; v.play(); });
+    });
+  } else {
+    for (let t = 0; t < dur; t += 1 / fps) {
+      await new Promise((r) => { v.onseeked = r; v.currentTime = t; });
+      grab(t); onp(t / dur);
+      if (thumbAt.length && t >= thumbAt[0]) { thumbAt.shift(); shot(); }
+    }
+  }
+  URL.revokeObjectURL(v.src);
+  return {dur, ts, frames, bands};
+}
+async function visual(files, why) {
+  msg.className = "msg";
+  msg.textContent = "Esse vídeo não tem o GPS da câmera (normal em vídeo exportado do Quik, GoPro Player ou editado). " +
+                    "Analisando pela imagem…";
+  bar.style.display = "block"; fill.style.width = "0%"; height();
+  const total = files.length; let off = 0; const all = [], allb = [], tt = [], starts = [], durs = [], thumbs = [];
+  for (let k = 0; k < files.length; k++) {
+    const r = await sampleFile(files[k], 5, (p) => { fill.style.width = Math.round((k + p) / total * 100) + "%"; }, thumbs);
+    starts.push(off); durs.push(r.dur);
+    r.ts.forEach((t, i) => { tt.push(+(t + off).toFixed(3)); all.push(r.frames[i]); allb.push(r.bands[i]); });
+    off += r.dur;
+  }
+  const buf = new Uint8Array(all.length * VW * VH);
+  all.forEach((g, i) => buf.set(g, i * VW * VH));
+  const bsz = BW * (B1 - B0), bbuf = new Uint8Array(allb.length * bsz);
+  allb.forEach((g, i) => bbuf.set(g, i * bsz));
+  msg.className = "msg ok";
+  msg.textContent = "✓ Vídeo lido pela imagem · " + (off / 60).toFixed(1).replace(".", ",") + " min · " + all.length + " quadros";
+  send("streamlit:setComponentValue", {value: {kind: "visual", why, files: files.map((f) => f.name), file_starts: starts,
+       durations: durs, w: VW, h: VH, t: tt, frames: b64(buf), bw: BW, bh: B1 - B0, bands: b64(bbuf), thumbs, stamp: Date.now()}, dataType: "json"});
+}
+
 const inp = document.getElementById("f"), drop = document.getElementById("drop");
 inp.onchange = () => handle(inp.files);
 ["dragover", "dragenter"].forEach((k) => drop.addEventListener(k, (e) => { e.preventDefault(); drop.classList.add("on"); }));

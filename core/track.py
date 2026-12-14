@@ -33,6 +33,9 @@ class TrackCorner:
     apex_lat: float
     apex_lon: float
     name: str = ""
+    method: str = "speed"     # "geo" = detectada pelo traçado (curva a curva); "speed" = pelo vale de velocidade
+    direction: str = ""
+    angle_deg: float = 0.0
 
 
 def track_key(session) -> str:
@@ -106,8 +109,20 @@ def has_gps(profile: pd.DataFrame) -> bool:
 
 
 def detect_track_corners(profile: pd.DataFrame) -> list[TrackCorner]:
-    """Detecta as curvas numa volta (normalmente a melhor) e guarda a posição GPS dos ápices."""
+    """
+    Detecta as curvas numa volta (normalmente a melhor) e guarda a posição GPS dos ápices.
+    Com GPS: pelo TRAÇADO (cada mudança de direção é uma curva, ver core/geometry.py).
+    """
     dist, speed = profile["dist_m"].to_numpy(), profile["speed_ref"].to_numpy()
+    if has_gps(profile):
+        from core import geometry
+        lat0, lon0 = float(profile["lat_ref"].mean()), float(profile["lon_ref"].mean())
+        x, y = to_local_xy(profile["lat_ref"].to_numpy(), profile["lon_ref"].to_numpy(), lat0, lon0)
+        geo, _ = geometry.detect(dist, x, y)
+        if geo:
+            return [TrackCorner(k + 1, float(profile["lat_ref"].iloc[g.apex_i]), float(profile["lon_ref"].iloc[g.apex_i]),
+                                method="geo", direction=g.direction, angle_deg=round(g.angle_deg, 1))
+                    for k, g in enumerate(geo)]
     apexes = find_apex_indices(dist, speed)
     return [TrackCorner(k + 1, float(profile["lat_ref"].iloc[i]), float(profile["lon_ref"].iloc[i]))
             for k, i in enumerate(apexes)]
@@ -124,22 +139,77 @@ def place_corners(track: list[TrackCorner], profile: pd.DataFrame) -> list[Corne
     lat0, lon0 = float(profile["lat_ref"].mean()), float(profile["lon_ref"].mean())
     x, y = to_local_xy(profile["lat_ref"].to_numpy(), profile["lon_ref"].to_numpy(), lat0, lon0)
 
+    geo = bool(track) and all(getattr(t, "method", "speed") == "geo" for t in track)
+    if geo:
+        from core import geometry
+        kap = geometry.curvature(dist, x, y)
     apexes, names, last = [], [], -1
     for tc in sorted(track, key=lambda c: c.number):
         ax, ay = to_local_xy(np.array([tc.apex_lat]), np.array([tc.apex_lon]), lat0, lon0)
         d2 = (x - ax[0]) ** 2 + (y - ay[0]) ** 2
         d2[: last + 1] = np.inf  # curvas em ordem: a próxima vem depois da anterior
         i = int(np.argmin(d2))
+        if geo:   # refina para o ponto de maior curvatura no sentido da curva (±10 m)
+            lo, hi = max(i - 10, last + 1), min(i + 11, len(kap))
+            sgn = 1.0 if tc.direction == "esquerda" else -1.0
+            i = lo + int(np.argmax(sgn * kap[lo:hi]))
+            apexes.append(i)
+            names.append(tc.name)
+            last = i
+            continue
         # refina para o vale de velocidade mais próximo (±15 m)
         lo, hi = max(i - 15, last + 1), min(i + 16, len(speed))
         i = lo + int(np.argmin(speed[lo:hi]))
         apexes.append(i)
         names.append(tc.name)
         last = i
-    corners = corners_from_apexes(dist, speed, apexes, names)
+    if geo:
+        corners = _geo_corners(dist, kap, speed, apexes, names, sorted(track, key=lambda c: c.number))
+    else:
+        corners = corners_from_apexes(dist, speed, apexes, names)
     for c, tc in zip(corners, sorted(track, key=lambda c: c.number)):
         c.number = tc.number
     return corners
+
+
+def _geo_corners(dist, kap, speed, apexes, names, track) -> list[Corner]:
+    """
+    Trechos contínuos (para somar a volta ideal). A fronteira entre duas curvas fica no pico de
+    velocidade entre a saída de uma e a entrada da outra: a SAÍDA de uma curva vai até o fim da
+    aceleração e a ENTRADA da próxima começa na frenagem (como um coach divide a volta).
+    """
+    from core import geometry
+    lim = geometry.K_MIN * 0.6
+    tin, tout = [], []
+    for k, m in enumerate(apexes):
+        lo = apexes[k - 1] + 1 if k > 0 else 0
+        hi = apexes[k + 1] - 1 if k + 1 < len(apexes) else len(dist) - 1
+        sgn = np.sign(kap[m]) or 1.0
+        ti = m
+        while ti - 1 > lo and sgn * kap[ti - 1] > lim:
+            ti -= 1
+        to = m
+        while to + 1 < hi and sgn * kap[to + 1] > lim:
+            to += 1
+        tin.append(ti)
+        tout.append(to)
+    v = np.convolve(np.pad(speed, 2, mode="edge"), np.ones(5) / 5, mode="valid")
+    cuts = []
+    for k in range(len(apexes) - 1):
+        a, b = tout[k], tin[k + 1]
+        if b <= a:
+            a, b = apexes[k], apexes[k + 1]
+        cuts.append(a + int(np.argmax(v[a:b + 1])))
+    starts = [0] + cuts
+    ends = cuts + [len(dist) - 1]
+    out = []
+    for k, (a, m, b) in enumerate(zip(starts, apexes, ends)):
+        ti, to = max(tin[k], a), min(tout[k], b)
+        tc = track[k]
+        out.append(Corner(k + 1, float(dist[a]), float(dist[m]), float(dist[b]), names[k],
+                          direction=tc.direction, angle_deg=tc.angle_deg,
+                          turn_in_m=float(dist[ti]), turn_out_m=float(dist[to])))
+    return out
 
 
 def corners_for_profile(session, profile: pd.DataFrame, best_profile: pd.DataFrame | None = None,

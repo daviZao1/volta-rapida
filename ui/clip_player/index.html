@@ -60,7 +60,7 @@ function render() {
      <span class="gap" id="gap"></span>
      <span><button id="slow">½×</button> <button id="replay">↺ repetir</button></span></div>
    <div class="grid">${[A, B].map((s, i) => `<div class="cell"><video id="v${i}" muted playsinline preload="auto"></video>
-     <div class="hud"><span style="color:${s.color}">${s.label} · <span id="s${i}">—</span> km/h</span><span id="t${i}"></span></div></div>`).join("")}
+     <div class="hud"><span style="color:${s.color}">${s.label}${s.v.length ? ` · <span id="s${i}">—</span> km/h` : ""}</span><span id="t${i}"></span></div></div>`).join("")}
    </div>`;
   vids = [A, B].map((s, i) => {
     const v = document.getElementById("v" + i);
@@ -86,10 +86,13 @@ function tick() {
     const v = vids[i];
     if (el > s.dur && !v.paused) v.pause();                // terminou: congela no fim da curva
     const tq = Math.min(el, s.dur);
-    const sp = interp(tq, s.t, s.v), dv = (interp(tq + .2, s.t, s.v) - interp(tq - .2, s.t, s.v)) / .4;
-    const pos = interp(tq, s.t, s.d);
-    document.getElementById("s" + i).textContent = sp.toFixed(0);
-    document.getElementById("t" + i).innerHTML = Math.abs(pos - spec.apex) < 3 ? '<span class="tag apex">ÁPICE</span>'
+    const pos = interp(tq, s.t, s.d), tol = spec.apex_tol || 3;
+    let dv = 0;
+    if (s.v.length) {
+      const sp = interp(tq, s.t, s.v); dv = (interp(tq + .2, s.t, s.v) - interp(tq - .2, s.t, s.v)) / .4;
+      document.getElementById("s" + i).textContent = sp.toFixed(0);
+    }
+    document.getElementById("t" + i).innerHTML = Math.abs(pos - spec.apex) < tol ? '<span class="tag apex">ÁPICE</span>'
       : (dv < -6 && el < s.dur ? '<span class="tag brake">FREIO</span>' : "");
   });
   const posA = interp(Math.min(el, spec.a.dur), spec.a.t, spec.a.d);

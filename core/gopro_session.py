@@ -65,6 +65,27 @@ def clean_gps(gps: pd.DataFrame) -> tuple[pd.DataFrame, list[Issue]]:
     return g, issues
 
 
+def gps_quality(gps: pd.DataFrame) -> dict:
+    """
+    Nota 0–100 da qualidade do GPS da câmera, para o piloto saber quanto confiar na análise.
+    Pesa: taxa (Hz), % de posições aproveitadas (fix 3D, DOP baixo, sem saltos) e precisão (DOP).
+    """
+    if gps is None or len(gps) < 10:
+        return {"score": 0, "label": "sem GPS", "hz": 0.0, "kept": 0.0, "dop": None}
+    dur = float(gps["time_s"].iloc[-1] - gps["time_s"].iloc[0]) or 1.0
+    hz = len(gps) / dur
+    kept_df, _ = clean_gps(gps)
+    kept = len(kept_df) / len(gps)
+    dops = gps["dop"][gps["dop"] > 0] if "dop" in gps else pd.Series(dtype=float)
+    dop = float(dops.median()) if len(dops) else None
+    s_rate = min(hz / 18.0, 1.0)
+    s_dop = 1.0 if dop is None else float(np.clip((5.0 - dop) / 4.0, 0, 1))   # DOP 1 = ótimo, 5 = limite
+    score = int(round(100 * (0.25 * s_rate + 0.45 * kept + 0.30 * s_dop)))
+    label = "ótima" if score >= 85 else ("boa" if score >= 70 else ("regular" if score >= 50 else "ruim"))
+    return {"score": score, "label": label, "hz": round(hz, 1), "kept": round(kept, 3),
+            "dop": None if dop is None else round(dop, 2)}
+
+
 def build_frame(tel: GoProTelemetry) -> tuple[pd.DataFrame, list[Issue]]:
     """Telemetria da câmera -> DataFrame padronizado a 20 Hz (time_s, speed_kmh, dist_m, lat, lon, g_lon, g_lat)."""
     gps, issues = clean_gps(tel.gps)
@@ -149,12 +170,15 @@ def session_from_telemetry(tel: GoProTelemetry, name: str, track_name: str | Non
     df, issues = build_frame(tel)
     issues = [Issue("info", n) for n in tel.notes] + issues
 
-    meta_raw = {"Source": ["GoPro"], "Device": [tel.device]}
+    meta_raw = {"Source": ["GoPro"], "Device": [tel.device], "gps_quality": [gps_quality(tel.gps)]}
     beacons: list[float] = []
     key = track_name
     if len(df):
         if not key:
             key = find_track_near(float(df["lat"].median()), float(df["lon"].median()))
+        if not key:
+            # pista nova sem nome: chave pela posição (duas pistas sem nome nunca dividem as mesmas curvas)
+            key = f"pista_{float(df['lat'].median()):.3f}_{float(df['lon'].median()):.3f}"
         line_src = "informada"
         if finish is None and key:
             finish = load_track_meta(key).get("finish")
@@ -174,7 +198,8 @@ def session_from_telemetry(tel: GoProTelemetry, name: str, track_name: str | Non
 
     date, tm = _utc_to_date(tel.utc)
     metadata = SessionMetadata(
-        raw=meta_raw, session=key or "Pista (GoPro)", racer=tel.device, vehicle=None,
+        raw=meta_raw, session=(track_name or ("Pista (GoPro)" if (key or "").startswith("pista_") else
+                                              (key or "").replace("_", " ")) or "Pista (GoPro)"), racer=tel.device, vehicle=None,
         date=date, time=tm, sample_rate_hz=RATE_HZ,
         duration_s=float(df["time_s"].iloc[-1]) if len(df) else None,
         beacon_markers_s=beacons, segment_times_s=list(np.diff([float(df["time_s"].iloc[0])] + beacons)) if beacons else [])
@@ -198,8 +223,8 @@ def json_finish(f: dict) -> str:
 
 def _utc_to_date(utc: str) -> tuple[str | None, str | None]:
     """'180124192758.674' -> ('01/24/2018', '19:27')  (formato que ui.components.fmt_date entende)."""
-    try:
-        yy, mm, dd, hh, mi = utc[0:2], utc[2:4], utc[4:6], utc[6:8], utc[8:10]
-        return f"{mm}/{dd}/20{yy}", f"{hh}:{mi}"
-    except Exception:
-        return None, None
+    s = (utc or "").strip()
+    if len(s) < 10 or not s[:10].isdigit():
+        return None, None          # vídeo sem hora do GPS: não inventa data
+    yy, mm, dd, hh, mi = s[0:2], s[2:4], s[4:6], s[6:8], s[8:10]
+    return f"{mm}/{dd}/20{yy}", f"{hh}:{mi}"

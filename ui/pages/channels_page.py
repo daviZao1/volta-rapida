@@ -25,13 +25,13 @@ def render(ctx):
     html('<div class="vr-sub">Escolha as voltas (até 8) e os canais. Tudo alinhado pela distância a partir da '
          'linha de chegada, com a melhor volta como régua. ★ = melhor volta.</div>')
     default = [best.number] + [l.number for l in laps if l is not best][:2]
-    sel = st.multiselect("Voltas", [l.number for l in laps], default=default, max_selections=8, key="ch_laps",
+    sel = st.multiselect("Voltas", [l.number for l in laps], default=default, max_selections=8, key="ch_laps", placeholder="Escolher voltas",
                          format_func=lambda k: next(("★ " if l is best else "") + f"V{l.number} · {fmt_lap(l.lap_time_s)}"
                                                     for l in laps if l.number == k))
     sample = compare_laps(ctx.session, best, best).data
     avail = [k for k, c in CHANNELS.items() if c == "delta_s" or f"{c}_cmp" in sample]
     chans = st.multiselect("Canais", avail, default=avail[:2] + (["G lateral"] if "G lateral" in avail else []),
-                           key="ch_chans")
+                           key="ch_chans", placeholder="Escolher canais")
     if not sel or not chans:
         return
     fig = make_subplots(rows=len(chans), cols=1, shared_xaxes=True, vertical_spacing=0.04,

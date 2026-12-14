@@ -23,6 +23,8 @@ from dataclasses import dataclass
 import numpy as np
 import pandas as pd
 
+from core.coach_text import coach_corner, line_offset
+
 # --- limiares (ajuste fino) ---
 SMOOTH_M = 9            # suavização da velocidade para achar vales (metros)
 MIN_DROP_KMH = 4.0      # queda mínima para ser considerada curva
@@ -40,10 +42,24 @@ class Corner:
     apex_m: float      # ápice da referência
     end_m: float
     name: str = ""     # nome dado pelo piloto (ex.: "Grampo")
+    direction: str = ""          # "direita" | "esquerda" (curvas pela geometria)
+    angle_deg: float = 0.0       # quanto a pista vira
+    turn_in_m: float | None = None   # onde a curva começa de fato (tomada de curva)
+    turn_out_m: float | None = None  # onde termina (volta a ficar reto)
 
     @property
     def label(self) -> str:
         return f"C{self.number}" + (f" · {self.name}" if self.name else "")
+
+    @property
+    def kind(self) -> str:
+        """'grampo à direita', 'curva de 90° à esquerda'…"""
+        if not self.direction:
+            return ""
+        a = self.angle_deg
+        what = "grampo" if a >= 150 else ("curva fechada" if a >= 100 else ("curva de 90°" if a >= 70 else
+                                                                          "curva rápida" if a >= 40 else "tomada"))
+        return f"{what} à {self.direction}"
 
 
 def _smooth(y: np.ndarray, window: int) -> np.ndarray:
@@ -141,13 +157,17 @@ def corner_metrics(dist: np.ndarray, speed: np.ndarray, c: Corner,
         if rising[j:j + 5].all():
             i_acc = i_min + j
             break
+    # saída: 10 m depois do fim da curva (curvas pelo traçado) ou o fim do trecho
+    exit_kmh = float(sp[-1])
+    if c.turn_out_m is not None:
+        exit_kmh = float(np.interp(min(c.turn_out_m + 10, c.end_m), dist, speed))
     out = {
         "brake_m": float(xb[i_brake_b]),
         "entry_kmh": float(vb[i_brake_b]),
         "min_kmh": float(vs[i_min]),
         "apex_m": float(x[i_min]),
         "accel_m": float(x[i_acc]),
-        "exit_kmh": float(sp[-1]),
+        "exit_kmh": exit_kmh,
     }
     if time is not None:
         t = time[m]
@@ -257,6 +277,11 @@ def corner_comparison(comp, corners: list[Corner] | None = None) -> tuple[list[C
             "delta_inicio": d0,
         }
         r["leitura"] = _reading(r, m)
+        off = line_offset(d, c.apex_m, c.direction)
+        r["linha_m"] = off
+        r["coach"] = coach_corner(c, m["ref"], m["cmp"], r["entrada"], r["saida"], off)
+        r["m_ref"], r["m_cmp"] = m["ref"], m["cmp"]
+        r["tipo"] = c.kind
         rows.append(r)
     return corners, pd.DataFrame(rows)
 

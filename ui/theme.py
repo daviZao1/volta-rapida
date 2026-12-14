@@ -114,7 +114,7 @@ div[class*="st-key-card"] {{ background:{SURFACE}; border:1px solid {BORDER}; bo
 .vr-hero-home .lbl0 {{ font-family:{FONT_HEAD}; font-size:13px; letter-spacing:.14em; text-transform:uppercase; color:{MUTED}; margin-bottom:4px; }}
 
 /* ---------- tiles do coach ---------- */
-.vr-tiles {{ display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:12px; margin:4px 0 8px; }}
+.vr-tiles {{ display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:12px; margin:4px 0 12px; }}
 .vr-tile {{ background:{SURFACE}; border:1px solid {BORDER}; border-radius:12px; padding:14px 16px; }}
 .vr-tile .lbl0 {{ font-family:{FONT_HEAD}; font-size:13px; letter-spacing:.14em; text-transform:uppercase; color:{MUTED}; }}
 .vr-tile .v {{ font-family:{FONT_MONO}; font-size:30px; font-weight:700; margin-top:4px; }}
@@ -125,9 +125,46 @@ div[class*="st-key-card"] {{ background:{SURFACE}; border:1px solid {BORDER}; bo
 .vr-legend {{ display:flex; flex-wrap:wrap; gap:6px 18px; font-size:13.5px; color:#C9CFD8; margin-top:-4px; }}
 .vr-legend i {{ display:inline-block; width:12px; height:12px; border-radius:3px; margin-right:6px; vertical-align:-1px; }}
 
+
+/* ---------- versão final: sem menu lateral ---------- */
+[data-testid="stSidebar"], [data-testid="stSidebarCollapsedControl"], [data-testid="stExpandSidebarButton"] {{ display:none !important; }}
+.block-container {{ padding-top:1.2rem !important; max-width:1240px; }}
+/* barra do topo: logo e conta na mesma linha, também no celular */
+.st-key-topbar [data-testid="stHorizontalBlock"] {{ flex-wrap:nowrap !important; align-items:center; }}
+.st-key-topbar [data-testid="stColumn"] {{ min-width:0 !important; }}
+/* faixa da sessão */
+.vr-strip {{ display:flex; justify-content:space-between; align-items:center; gap:12px 20px; flex-wrap:wrap;
+  background:linear-gradient(90deg, {SURFACE} 0%, #141821 100%); border:1px solid {BORDER}; border-left:3px solid {LIME};
+  border-radius:12px; padding:12px 16px; margin:6px 0 10px; }}
+.vr-strip .t {{ font-family:{FONT_HEAD}; font-size:24px; font-weight:700; font-style:italic; line-height:1.1; }}
+.vr-strip .s {{ font-family:{FONT_MONO}; font-size:12px; color:{MUTED}; margin-top:3px; }}
+.vr-strip .chips {{ display:flex; gap:8px; flex-wrap:wrap; }}
+.vr-strip .c {{ background:#0E1116; border:1px solid {BORDER}; border-radius:10px; padding:6px 12px; display:flex; flex-direction:column; min-width:84px; }}
+.vr-strip .c .k {{ font-family:{FONT_HEAD}; font-size:11px; letter-spacing:.14em; text-transform:uppercase; color:{MUTED}; }}
+.vr-strip .c .v {{ font-family:{FONT_MONO}; font-size:17px; font-weight:700; }}
+.vr-tag {{ display:inline-block; vertical-align:middle; font-family:{FONT_MONO}; font-style:normal; font-size:11px; font-weight:700;
+  letter-spacing:.1em; color:{BG}; background:{LIME}; border-radius:6px; padding:2px 7px; margin-left:6px; }}
+/* boas-vindas */
+.vr-welcome {{ background:{SURFACE}; border:1px solid {BORDER}; border-radius:16px; padding:28px; margin-top:8px; }}
+.vr-welcome .h {{ font-family:{FONT_HEAD}; font-size:38px; font-weight:700; font-style:italic; line-height:1.05; margin:6px 0 18px; }}
+.vr-steps {{ display:grid; grid-template-columns:repeat(3,1fr); gap:12px; }}
+.vr-steps > div {{ background:#0E1116; border:1px solid {BORDER}; border-radius:12px; padding:14px; font-size:14.5px; color:#C9CFD8; }}
+.vr-steps b {{ display:block; font-family:{FONT_MONO}; font-size:22px; color:{LIME}; margin-bottom:4px; }}
+/* nova sessão */
+[data-testid="stExpander"] details {{ border:1px solid {BORDER} !important; border-radius:12px !important; background:{SURFACE}; }}
+[data-testid="stExpander"] summary p {{ font-family:{FONT_HEAD}; font-size:16px; font-weight:700; letter-spacing:.04em; }}
+.st-key-fonte div[role=radiogroup] {{ gap:8px; flex-wrap:wrap; }}
+.st-key-fonte label[data-testid=stRadioOption] {{ background:#0E1116; border:1px solid {BORDER}; border-radius:999px; padding:7px 14px; margin:0; }}
+.st-key-fonte label[data-testid=stRadioOption]:has(input:checked) {{ border-color:{LIME}; }}
+.st-key-fonte label[data-testid=stRadioOption]:has(input:checked) p {{ color:{LIME}; }}
+.st-key-fonte label[data-testid=stRadioOption] > div > div:first-child {{ display:none; }}
+.st-key-fonte label[data-testid=stRadioOption][data-selected=true] {{ border-color:{LIME}; }}
+.st-key-fonte label[data-testid=stRadioOption][data-selected=true] p {{ color:{LIME}; }}
+[data-testid="stPopover"] button {{ border-radius:10px; min-height:42px; }}
+
 /* ---------- celular (iPhone / Android) ---------- */
 @media (max-width: 640px) {{
-  .block-container {{ padding:3.2rem 0.75rem 4rem !important; max-width:100vw; overflow-x:clip; }}
+  .block-container {{ padding:0.8rem 0.75rem 4rem !important; max-width:100vw; overflow-x:clip; }}
   [data-testid="stMain"], [data-testid="stAppViewContainer"] {{ overflow-x:clip; }}
   /* navegação: uma linha que rola com o dedo, sem subtítulo */
   .st-key-nav {{ margin:0 0 8px; padding:4px 0 0; }}
@@ -144,6 +181,10 @@ div[class*="st-key-card"] {{ background:{SURFACE}; border:1px solid {BORDER}; bo
   /* números grandes menores */
   .vr-hero {{ gap:10px 22px; }}
   .vr-tiles {{ grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }}
+  .vr-steps {{ grid-template-columns:1fr; }}
+  .st-key-topbar .vr-brand .tag {{ display:none; }} .st-key-topbar .vr-brand .name {{ font-size:20px; }}
+  .st-key-topbar [data-testid="stPopover"] button p {{ font-size:13px; }} .vr-welcome .h {{ font-size:28px; }} .vr-strip .t {{ font-size:20px; }}
+  .vr-strip .c {{ min-width:0; padding:5px 9px; }} .vr-strip .c .v {{ font-size:15px; }}
   .vr-tile {{ padding:10px 12px; }}
   .vr-tile .v {{ font-size:22px; }} .vr-tile .v.big {{ font-size:24px; }}
   .vr-hero .big {{ font-size:40px; }}
