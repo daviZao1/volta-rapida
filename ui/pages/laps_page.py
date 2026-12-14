@@ -20,11 +20,10 @@ def _note_form(ctx, lap, setup_mode: bool):
         if lap.reason:
             st.caption(lap.reason)
         with st.form(f"note_{lap.number}"):
-            motivos = st.multiselect("O que aconteceu", MOTIVOS, default=[m for m in note.motivos if m in MOTIVOS],
-                                     placeholder="Escolher")
+            motivos = st.multiselect("O que aconteceu", MOTIVOS, default=[m for m in note.motivos if m in MOTIVOS])
             ajustes, eixo, antes, depois, incluir = note.ajustes, note.pressao_eixo, None, None, False
             if setup_mode:
-                ajustes = st.multiselect("Ajustes feitos no kart", AJUSTES, placeholder="Escolher",
+                ajustes = st.multiselect("Ajustes feitos no kart", AJUSTES,
                                          default=[a for a in note.ajustes if a in AJUSTES])
                 c1, c2, c3 = st.columns(3)
                 eixo = c1.selectbox("Pressão — quais pneus", EIXOS, index=EIXOS.index(note.pressao_eixo))

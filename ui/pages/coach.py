@@ -4,10 +4,7 @@ import streamlit as st
 
 from config import settings as cfg
 from core.coach import FOCUS_KEEP, FOCUS_LABEL, FOCUS_REPEAT, FOCUS_WORK, build_coach
-from core.compare import compare_laps
 from core.report import _advice
-from core.sections import corner_comparison
-from ui.clip_view import corner_clip
 from ui import theme as T
 from ui.components import html, kpi, kpi_row, n
 from viz.charts import corner_best_vs_typical
@@ -48,9 +45,7 @@ def render(ctx):
             st.plotly_chart(corner_highlight_map(ctx.best_profile, ctx.corners, {cn: T.LIME}, 330),
                             width="stretch", theme=None, config={"displayModeBar": False})
     with right:
-        cobj = next(c for c in stats.corners if c.number == cn)
-        label_c = f"{cobj.label} <span style='font-size:18px;color:#AEB6C2'>· {cobj.kind}</span>" \
-            if cobj.direction else cobj.label
+        label_c = next(c.label for c in stats.corners if c.number == cn)
         html(f"""<div class="vr-card">
           <div style="display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap">
             <div style="font-family:{T.FONT_HEAD};font-size:30px;font-weight:700;font-style:italic">{label_c}</div>
@@ -77,43 +72,3 @@ def render(ctx):
          'é ali que está o tempo.</div>')
     st.plotly_chart(corner_best_vs_typical(stats, cn), width="stretch", theme=None,
                     config={"displayModeBar": False})
-
-    laps_by_corner(ctx, cn, ct)
-
-
-def _phase(title, txt, color):
-    return (f'<div style="margin:4px 0"><span class="vr-eyebrow" style="color:{color};display:inline-block;'
-            f'min-width:64px">{title}</span> <span style="font-size:14.5px">{txt}</span></div>')
-
-
-def laps_by_corner(ctx, cn, ct):
-    """Cada volta nesta curva contra a melhor passagem: entrada, ápice, saída e o que fazer."""
-    corner = next(c for c in ctx.corners if c.number == cn)
-    best_n = int(ct.iloc[0]["lap"])
-    laps = {l.number: l for l in ctx.laps}
-    ref = laps[best_n]
-    html(f'<div class="vr-section" style="font-size:20px">Volta a volta nesta curva</div>'
-         f'<div class="vr-sub">Cada passagem comparada com a melhor passagem nesta curva (V{best_n}). '
-         f'Entrada = da frenagem até o ápice · ápice = velocidade mínima e linha · saída = retomada até a reta.</div>')
-    t = ct.copy()
-    show = t[["lap", "time_s", "vs_ideal_s", "brake_m", "min_kmh", "accel_m", "exit_kmh"]].copy()
-    show["brake_m"] = show["brake_m"] - t.iloc[0]["brake_m"]
-    show["accel_m"] = show["accel_m"] - t.iloc[0]["accel_m"]
-    show.columns = ["Volta", "Tempo no trecho (s)", "vs melhor (s)", "Frenagem (m vs melhor, + = depois)",
-                    "V-mín (km/h)", "Retomada (m vs melhor, − = antes)", "Saída (km/h)"]
-    show["Volta"] = show["Volta"].map(lambda k: f"V{int(k)}")
-    st.dataframe(show.round(2), hide_index=True, width="stretch")
-    for r in t.iloc[1:].itertuples():
-        lap = laps[int(r.lap)]
-        comp = compare_laps(ctx.session, ref, lap)
-        _, tab = corner_comparison(comp, [corner])
-        row = tab.iloc[0]
-        c = row["coach"]
-        cor = T.RED if row["saldo"] > 0.03 else (T.LIME if row["saldo"] < -0.03 else T.AMBER)
-        with st.expander(f"V{int(r.lap)}  ·  {'+' if row['saldo'] >= 0 else '−'}{n(abs(row['saldo']), 2)} s "
-                         f"nesta curva", expanded=False):
-            html(f'<div class="vr-card" style="border-left:3px solid {cor}">'
-                 + _phase("ENTRADA", c["entrada"], T.CYAN) + _phase("ÁPICE", c["apice"], T.AMBER)
-                 + _phase("SAÍDA", c["saida"], T.LIME)
-                 + f'<div style="margin-top:8px;font-weight:600">→ {c["acao"]}</div></div>')
-            corner_clip(ctx, comp, corner, ref, lap, f"V{best_n} melhor", f"V{int(r.lap)}", key=f"cc{int(r.lap)}")

@@ -12,8 +12,6 @@ import numpy as np
 import pandas as pd
 import streamlit as st
 
-from config import settings as cfg
-
 from core.braking import BrakingStats, compute_braking
 from core.compare import lap_profile
 from core.corner_stats import CornerStats, compute_corner_stats
@@ -88,17 +86,6 @@ def remember_finish_line(session: Session) -> None:
         pass
 
 
-def select_top_laps(laps, n: int) -> None:
-    """
-    Vídeo (GoPro): analisa as N voltas mais rápidas, mesmo que não estejam todas a 1 s da melhor.
-    Ficam de fora só saída/entrada de box, voltas incompletas e voltas com distância estranha.
-    """
-    ok = [l for l in laps if l.status in ("valida", "anormal", "lenta")]
-    top = {l.number for l in sorted(ok, key=lambda l: l.lap_time_s)[:n]}
-    for l in laps:
-        l.include = l.number in top
-
-
 def build_ctx(session: Session, name: str) -> Ctx:
     key = _sig(session, name)
     cache = st.session_state.setdefault("_ctx_cache", {})
@@ -109,8 +96,6 @@ def build_ctx(session: Session, name: str) -> Ctx:
     remember_finish_line(session)
     notes = load_notes(name)
     apply_notes(laps, notes)
-    if session.metadata.raw.get("Source", [""])[0] == "GoPro":
-        select_top_laps(laps, cfg.TOP_LAPS_VIDEO)
     best = best_lap(laps)
     comparable = [l for l in laps if l.include]
     bp = lap_profile(session, best) if best else None

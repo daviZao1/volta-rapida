@@ -32,7 +32,7 @@ def stats(tmp_path_factory):
 def test_braking_zones(stats):
     st, br = stats
     z = br.best_zones.set_index("curva")
-    assert len(z) == 10
+    assert len(z) == 8
     c2 = z.loc["C2"]                                 # curva mais lenta da pista
     assert 60 <= c2["brake_dist_m"] <= 75            # ~68 m de frenagem
     assert 85 <= c2["entry_kmh"] <= 90 and 37 <= c2["min_kmh"] <= 42
@@ -40,7 +40,7 @@ def test_braking_zones(stats):
     assert (z["trail_ratio"].between(0, 1)).all()
     assert (z["brake_start_m"] < z["apex_m"]).all()
     rep = br.repeatability()
-    assert len(rep) == 10 and (rep["dispersao_m"] >= 0).all()
+    assert len(rep) == 8 and (rep["dispersao_m"] >= 0).all()
 
 
 def test_insights(stats):

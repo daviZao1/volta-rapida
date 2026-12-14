@@ -89,28 +89,22 @@ def _advice(row: pd.Series, spread: float | None, ct: pd.DataFrame) -> tuple[str
         facts.append(f"O ponto de frenagem variou ±{_n(spread, 1)} m entre as voltas.")
 
     advice = []
-    d_acc_m = float(bp["accel_m"] - rest["accel_m"].mean()) if len(rest) else 0.0
-    d_exit_k = float(bp["exit_kmh"] - rest["exit_kmh"].mean()) if len(rest) else 0.0
     if spread is not None and spread >= insights.BRAKE_SPREAD_M:
-        advice.append(f"Ponto de frenagem inconsistente (varia ±{_n(spread, 1)} m entre as voltas). Escolha uma "
-                      f"referência fixa — zebra, placa, mudança no asfalto — perto de {bp['brake_m']:.0f} m da volta "
-                      "e freie sempre nela. Primeiro consistência; depois atrase 1–2 m por volta.")
+        advice.append(f"Fixe uma referência visual de frenagem (zebra, placa, marca no asfalto) por volta de "
+                      f"{bp['brake_m']:.0f} m da volta e freie sempre nela. Consistência primeiro, depois atrase aos poucos.")
     if row["dif_frenagem_m"] <= -insights.EARLY_BRAKE_M:
         advice.append(f"Você freia em média {_n(abs(row['dif_frenagem_m']), 1)} m antes da sua melhor passagem: "
-                      "está deixando tempo na reta. Atrase a frenagem aos poucos (2–3 m por volta) e solte o freio "
-                      "de forma progressiva até o ápice (trail braking), carregando mais velocidade na tomada de curva.")
+                      "leve a frenagem para mais perto da curva, alguns metros por volta.")
     if row["dif_aceleracao_m"] >= insights.LATE_ACCEL_M or row["dif_saida_kmh"] <= -insights.EXIT_KMH:
-        advice.append(f"Retomada tardia: na melhor passagem você volta ao acelerador {_n(abs(d_acc_m), 0)} m antes e "
-                      f"sai {_n(abs(d_exit_k), 1)} km/h mais rápido. Priorize a saída — ápice um pouco mais tarde, "
-                      "volante abrindo cedo e acelerador cheio assim que o kart apontar para a reta: essa velocidade "
-                      "se carrega pela reta inteira.")
+        advice.append("Volte a acelerar mais cedo e endireite o volante na saída: a velocidade de saída "
+                      "vale para a reta inteira que vem depois.")
     if row["dif_minima_kmh"] <= -insights.MIN_SPEED_KMH:
-        advice.append(f"V-mín baixa: na melhor passagem você contorna a {_n(bp['min_kmh'], 0)} km/h. Menos pressão "
-                      "de freio na entrada, volante mais suave (menos esterço = menos arrasto dos pneus) e deixe o "
-                      "kart rolar até o ápice.")
+        advice.append(f"Carregue mais velocidade até o ápice: tente passar perto de {_n(bp['min_kmh'], 0)} km/h, "
+                      "como na sua melhor passagem. Freie um pouco menos forte e solte o freio de forma progressiva, "
+                      "deixando o kart rolar para dentro da curva.")
     if not advice:
-        advice.append("A diferença está espalhada pela curva: repita a linha da sua melhor passagem — mesmo ponto "
-                      "de frenagem, mesma tomada, mesmo ápice — e foque em fazer igual volta após volta.")
+        advice.append("A diferença está espalhada: repita a linha da sua melhor passagem (mesmo ponto de frenagem, "
+                      "mesmo ápice) e foque em fazer igual volta após volta.")
     return diag, facts, advice
 
 

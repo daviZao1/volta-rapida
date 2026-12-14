@@ -174,10 +174,8 @@
     const gps = { t: [], lat: [], lon: [], alt: [], spd: [], fix: [], dop: [] };
     const acc = { t: [], v: [] }, gyr = { t: [], v: [] };
     let t0 = 0, device = "", gpsu = "", kind = "";
-    const starts = [];
     for (let f = 0; f < files.length; f++) {
       let one;
-      starts.push(+t0.toFixed(3));
       try { one = await readOne(files[f].reader, (p) => onProgress && onProgress((f + p) / files.length)); }
       catch (e) { if (e instanceof GoProError) { e.file = files[f].name; } throw e; }
       device = device || one.device; gpsu = gpsu || one.gpsu;
@@ -198,7 +196,7 @@
       t0 += one.videoDur;
     }
     if (onProgress) onProgress(1);
-    return { device, gps_kind: kind, utc: gpsu, video_duration_s: t0, files: files.map((f) => f.name), file_starts: starts,
+    return { device, gps_kind: kind, utc: gpsu, video_duration_s: t0, files: files.map((f) => f.name),
              gps, accl: binned(acc.t, acc.v, imuRate), gyro: binned(gyr.t, gyr.v, imuRate) };
   }
 
