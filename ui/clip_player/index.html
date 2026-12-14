@@ -6,13 +6,30 @@
   .hd{display:flex;justify-content:space-between;align-items:center;font-size:14px;margin-bottom:8px;gap:8px;flex-wrap:wrap}
   .hd b{font-family:'Barlow Condensed',sans-serif;font-style:italic;font-size:18px}
   .grid{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+  @media (max-width:560px){.grid{grid-template-columns:1fr}}
   .cell{position:relative;background:#000;border-radius:6px;overflow:hidden;aspect-ratio:16/9}
   video{width:100%;height:100%;object-fit:cover;display:block}
   .hud{position:absolute;left:0;right:0;top:0;display:flex;justify-content:space-between;padding:6px 8px;
        background:linear-gradient(#000c,#0000);font-weight:700;font-size:14px}
-  .tag{padding:1px 6px;border-radius:4px;font-size:12px}
-  .brake{background:#EF4E3F;color:#fff}.apex{background:#F0A422;color:#111}
+  .call{position:absolute;left:50%;top:38%;transform:translate(-50%,-50%) scale(.6);opacity:0;transition:all .18s;
+        display:flex;flex-direction:column;align-items:center;gap:2px;pointer-events:none;
+        filter:drop-shadow(0 2px 6px #000)}
+  .call.on{opacity:1;transform:translate(-50%,-50%) scale(1)}
+  .call .arw{font-size:46px;line-height:1}
+  .call .txt{font-family:'Barlow Condensed',sans-serif;font-weight:800;font-style:italic;font-size:22px;
+             padding:2px 10px;border-radius:6px}
+  .brake .arw{color:#EF4E3F}.brake .txt{background:#EF4E3F;color:#fff}
+  .apex .arw{color:#F0A422}.apex .txt{background:#F0A422;color:#111}
+  .gas .arw{color:#C8F31D}.gas .txt{background:#C8F31D;color:#0B0D10}
   .gap{font-family:'JetBrains Mono',monospace;font-size:13px}
+  .strip{position:relative;height:46px;margin-top:8px;background:#0B0D10;border-radius:6px}
+  .lane{position:absolute;left:8px;right:8px;height:2px;background:#2C333D}
+  .tick{position:absolute;width:3px;height:10px;border-radius:2px;transform:translateX(-50%)}
+  .dot{position:absolute;width:14px;height:14px;border-radius:50%;transform:translate(-50%,-50%);border:2px solid #0B0D10}
+  .lg{display:flex;gap:12px;font-size:12px;color:#AEB6C2;margin-top:4px;flex-wrap:wrap}
+  .lg i{display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:4px}
+  .chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+  .chip{font-size:13px;background:#1B2028;border:1px solid #2C333D;border-radius:999px;padding:3px 10px}
   .pick{display:flex;flex-direction:column;gap:6px;align-items:flex-start;font-size:13px;color:#AEB6C2}
   label.btn{background:#C8F31D;color:#0B0D10;font-weight:700;padding:8px 14px;border-radius:8px;cursor:pointer}
   input[type=file]{display:none}
@@ -24,10 +41,11 @@ const Streamlit = {
   send(type, data) { window.parent.postMessage(Object.assign({isStreamlitMessage: true, type}, data), "*"); },
   height() { this.send("streamlit:setFrameHeight", {height: document.body.scrollHeight + 4}); }
 };
-let spec = null, vids = [], raf = 0, rate = 1;
+let spec = null, vids = [], raf = 0, rate = 0.5;
 const store = (() => { try { return window.parent.__vrClipFiles = window.parent.__vrClipFiles || {}; } catch (e) { return window.__vrClipFiles = {}; } })();
+const ARW = {brake: "▼", apex: "◆", gas: "▲"};
 
-function locate(t) {            // tempo da sessão -> [arquivo, tempo dentro dele]
+function locate(t) {
   let i = 0; spec.starts.forEach((s, k) => { if (t >= s) i = k; });
   return [spec.files[i], t - spec.starts[i]];
 }
@@ -41,27 +59,41 @@ function missing() { return spec.files.filter((n) => !store[n]); }
 function render() {
   const root = document.getElementById("root");
   cancelAnimationFrame(raf);
-  const miss = missing();
-  if (miss.length) {
+  if (missing().length) {
     root.innerHTML = `<div class="pick"><div><b style="color:#E8ECF1">🎬 ${spec.title} lado a lado</b></div>
-      <div>Para ver as duas voltas em vídeo, escolha de novo o vídeo da GoPro (${miss.join(", ")}). Ele é tocado
+      <div>Para ver as duas voltas em vídeo, escolha de novo o vídeo (${missing().join(", ")}). Ele é tocado
       aqui no seu aparelho e não é enviado.</div>
       <label class="btn">Escolher o vídeo<input type="file" accept="video/*,.mp4,.mov" multiple></label></div>`;
     root.querySelector("input").onchange = (e) => {
       for (const f of e.target.files) store[f.name] = f;
-      if (missing().length === spec.files.length && e.target.files.length === 1 && spec.files.length === 1)
-        store[spec.files[0]] = e.target.files[0];          // nome diferente (renomeado): usa mesmo assim
+      if (missing().length && e.target.files.length === 1 && spec.files.length === 1) store[spec.files[0]] = e.target.files[0];
       render();
     };
     Streamlit.height(); return;
   }
-  const A = spec.a, B = spec.b;
+  const A = spec.a, B = spec.b, ev = !!A.events;
   root.innerHTML = `<div class="hd"><b>${spec.title}</b>
      <span class="gap" id="gap"></span>
-     <span><button id="slow">½×</button> <button id="replay">↺ repetir</button></span></div>
+     <span><button id="slow">1×</button> <button id="replay">↺ repetir</button></span></div>
    <div class="grid">${[A, B].map((s, i) => `<div class="cell"><video id="v${i}" muted playsinline preload="auto"></video>
-     <div class="hud"><span style="color:${s.color}">${s.label}${s.v.length ? ` · <span id="s${i}">—</span> km/h` : ""}</span><span id="t${i}"></span></div></div>`).join("")}
-   </div>`;
+     <div class="hud"><span style="color:${s.color}">${s.label}${s.v.length ? ` · <span id="s${i}">—</span> km/h` : ""}</span></div>
+     <div class="call" id="c${i}"><div class="arw"></div><div class="txt"></div></div></div>`).join("")}
+   </div>
+   ${ev ? `<div class="strip" id="strip"><div class="lane" style="top:15px"></div><div class="lane" style="top:31px"></div></div>
+   <div class="lg"><span><i style="background:#EF4E3F"></i>freia</span><span><i style="background:#F0A422"></i>ápice</span>
+     <span><i style="background:#C8F31D"></i>acelera</span><span>· as bolinhas mostram onde cada volta está na curva no mesmo instante</span></div>` : ""}
+   ${(spec.callouts || []).length ? `<div class="chips">${spec.callouts.map((c) => `<span class="chip">${c}</span>`).join("")}</div>` : ""}`;
+  if (ev) {
+    const st = document.getElementById("strip"), [d0, d1] = spec.range, W = (d) => `calc(8px + (100% - 16px) * ${(d - d0) / (d1 - d0)})`;
+    const COL = {brake: "#EF4E3F", apex: "#F0A422", gas: "#C8F31D"};
+    [A, B].forEach((s, i) => {
+      s.events.forEach((e) => { if (e.d < d0 || e.d > d1) return;
+        const t = document.createElement("div"); t.className = "tick"; t.style.left = W(e.d); t.style.top = (i ? 26 : 10) + "px";
+        t.style.background = COL[e.kind]; st.appendChild(t); });
+      const dot = document.createElement("div"); dot.className = "dot"; dot.id = "dot" + i; dot.style.background = s.color;
+      dot.style.top = (i ? 31 : 15) + "px"; st.appendChild(dot);
+    });
+  }
   vids = [A, B].map((s, i) => {
     const v = document.getElementById("v" + i);
     const [name, t] = locate(s.t0);
@@ -73,27 +105,37 @@ function render() {
   Promise.all(vids.map((v) => new Promise((r) => { v.onloadedmetadata = r; }))).then(start);
   Streamlit.height();
 }
-let t0wall = 0;
+let t0wall = 0, shown = [{}, {}];
 function start() {
-  cancelAnimationFrame(raf);
+  cancelAnimationFrame(raf); shown = [{}, {}];
   Promise.all(vids.map((v) => new Promise((r) => { v.pause(); v.playbackRate = rate; v.onseeked = r; v.currentTime = +v.dataset.t; })))
     .then(() => { vids.forEach((v) => v.play().catch(() => {})); t0wall = performance.now(); raf = requestAnimationFrame(tick); });
 }
 function tick() {
   const el = (performance.now() - t0wall) / 1000 * rate;
-  const total = Math.max(spec.a.dur, spec.b.dur) + 0.6;
+  const total = Math.max(spec.a.dur, spec.b.dur) + 0.8;
   [spec.a, spec.b].forEach((s, i) => {
     const v = vids[i];
-    if (el > s.dur && !v.paused) v.pause();                // terminou: congela no fim da curva
-    const tq = Math.min(el, s.dur);
-    const pos = interp(tq, s.t, s.d), tol = spec.apex_tol || 3;
-    let dv = 0;
-    if (s.v.length) {
-      const sp = interp(tq, s.t, s.v); dv = (interp(tq + .2, s.t, s.v) - interp(tq - .2, s.t, s.v)) / .4;
-      document.getElementById("s" + i).textContent = sp.toFixed(0);
+    if (el > s.dur && !v.paused) v.pause();
+    const tq = Math.min(el, s.dur), pos = interp(tq, s.t, s.d);
+    if (s.v.length) document.getElementById("s" + i).textContent = interp(tq, s.t, s.v).toFixed(0);
+    const c = document.getElementById("c" + i);
+    if (s.events) {
+      // aviso grande (com seta) por ~0,9 s quando a volta passa pelo ponto de frenagem, ápice e retomada
+      let on = null;
+      for (const e of s.events) {
+        if (pos >= e.d && !shown[i][e.kind]) shown[i][e.kind] = el;
+        if (shown[i][e.kind] !== undefined && el - shown[i][e.kind] < 0.9) on = e;
+      }
+      if (on) { c.className = "call on " + on.kind; c.querySelector(".arw").textContent = ARW[on.kind]; c.querySelector(".txt").textContent = on.txt; }
+      else c.className = "call";
+      const dot = document.getElementById("dot" + i), [d0, d1] = spec.range;
+      if (dot) dot.style.left = `calc(8px + (100% - 16px) * ${Math.min(Math.max((pos - d0) / (d1 - d0), 0), 1)})`;
+    } else {
+      const tol = spec.apex_tol || 3;
+      c.className = Math.abs(pos - spec.apex) < tol ? "call on apex" : "call";
+      c.querySelector(".arw").textContent = "◆"; c.querySelector(".txt").textContent = "ÁPICE";
     }
-    document.getElementById("t" + i).innerHTML = Math.abs(pos - spec.apex) < tol ? '<span class="tag apex">ÁPICE</span>'
-      : (dv < -6 && el < s.dur ? '<span class="tag brake">FREIO</span>' : "");
   });
   const posA = interp(Math.min(el, spec.a.dur), spec.a.t, spec.a.d);
   const gap = interp(posA, spec.b.d, spec.b.t) - interp(posA, spec.a.d, spec.a.t);

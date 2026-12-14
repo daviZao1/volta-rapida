@@ -25,18 +25,19 @@ def available() -> bool:
     return shutil.which("ffmpeg") is not None
 
 
-def window(comp, corner, lead_m: float = 12.0, tail_m: float = 10.0, max_s: float = 6.0):
+def window(comp, corner, lead_m: float = 12.0, tail_m: float = 10.0, max_s: float = 6.0, start_m: float | None = None):
     """Trecho da pista do clipe (m) e a duração: do pouco antes da frenagem até a saída."""
     d = comp.data
-    a = max(float(corner.start_m) - lead_m, float(d["dist_m"].iloc[0]))
+    a0 = float(corner.start_m) - lead_m if start_m is None else min(float(corner.start_m) - lead_m, start_m - 8.0)
+    a = max(a0, float(d["dist_m"].iloc[0]))
     end = corner.turn_out_m if corner.turn_out_m is not None else corner.end_m
     b = min(float(end) + tail_m, float(d["dist_m"].iloc[-1]))
     dist = d["dist_m"].to_numpy()
     tr = np.interp([a, b], dist, d["t_ref"].to_numpy())
     tc = np.interp([a, b], dist, d["t_cmp"].to_numpy())
     dur = max(tr[1] - tr[0], tc[1] - tc[0])
-    if dur > max_s:                                   # curva longa: corta no tempo, mantendo a entrada
-        b = float(np.interp(tr[0] + max_s, d["t_ref"].to_numpy(), dist))
+    if dur > max_s + 1.5:                             # curva longa: corta no tempo, mantendo a entrada
+        b = float(np.interp(tr[0] + max_s + 1.5, d["t_ref"].to_numpy(), dist))
         tr = np.interp([a, b], dist, d["t_ref"].to_numpy())
         tc = np.interp([a, b], dist, d["t_cmp"].to_numpy())
     return a, b, (float(tr[0]), float(tr[1])), (float(tc[0]), float(tc[1]))

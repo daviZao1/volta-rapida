@@ -123,3 +123,95 @@ def coach_corner(corner, ref: dict, cmp: dict, entrada_s: float, saida_s: float,
     ent_txt, mid_txt, out_txt = (_b(x) for x in (ent_txt, mid_txt, out_txt))
     return {"entrada": ent_txt[0].upper() + ent_txt[1:], "apice": mid_txt[0].upper() + mid_txt[1:],
             "saida": out_txt[0].upper() + out_txt[1:], "acao": action}
+
+
+def gain_story(ref: dict, cmp: dict, entrada_s: float, saida_s: float, offset_m: float | None,
+               ref_label: str, cmp_label: str) -> dict:
+    """
+    A curva contada do jeito de um coach: QUEM foi mais rápido aqui, COMO ganhou (2–3 motivos, cada um
+    com o número que prova) e O QUE a outra volta tem que fazer. Os números aparecem só como prova.
+    ref/cmp = métricas de corner_metrics; entrada_s/saida_s = tempo que a comparada perdeu (+) ou ganhou (−).
+    """
+    saldo = entrada_s + saida_s
+    fast_is_ref = saldo >= 0
+    F, S = (ref, cmp) if fast_is_ref else (cmp, ref)          # F = passagem mais rápida, S = mais lenta
+    fl, sl = (ref_label, cmp_label) if fast_is_ref else (cmp_label, ref_label)
+    sign = 1 if fast_is_ref else -1
+    e, s = sign * entrada_s, sign * saida_s                    # quanto a mais rápida ganhou em cada fase
+    b = F["brake_m"] - S["brake_m"]                            # > 0: a mais rápida freou depois
+    vin = F["entry_kmh"] - S["entry_kmh"]
+    vmin = F["min_kmh"] - S["min_kmh"]
+    acc = S["accel_m"] - F["accel_m"]                          # > 0: a mais rápida acelerou antes
+    vout = F["exit_kmh"] - S["exit_kmh"]
+    off = (offset_m * (-sign)) if offset_m is not None else None  # > 0: a mais LENTA passou mais aberta
+
+    why = []      # (peso, frase)
+    if b >= BRAKE_M:
+        why.append((e, f"freou <b>{b:.0f} m mais tarde</b>, ficando mais tempo acelerado na reta"))
+    elif b <= -BRAKE_M and vmin >= SPEED_KMH:
+        why.append((e, f"freou {abs(b):.0f} m antes, mas entrou com calma e levou <b>{_n(vmin)} km/h a mais</b> "
+                       "no meio da curva — entrou devagar para sair rápido"))
+    if vin >= SPEED_KMH and b < BRAKE_M:
+        why.append((e * 0.6, f"chegou na freada <b>{_n(vin)} km/h mais rápido</b>"))
+    if vmin >= SPEED_KMH and not (b <= -BRAKE_M):
+        why.append((e + s * 0.5, f"carregou <b>{_n(vmin)} km/h a mais</b> no meio da curva"))
+    if ACCEL_M <= acc <= 15:
+        why.append((s, f"voltou a acelerar <b>{acc:.0f} m antes</b>"))
+    if vout >= SPEED_KMH:
+        why.append((s, f"saiu <b>{_n(vout)} km/h mais rápido</b> para a reta"))
+    if off is not None and off >= LINE_M:
+        why.append((0.03, f"fez a curva mais fechada, {_n(off)} m mais perto da zebra no ápice (caminho mais curto)"))
+    explained_e = any(k in w[1] for w in why for k in ("freou", "chegou na freada"))
+    explained_s = any(k in w[1] for w in why for k in ("acelerar", "saiu"))
+    if e >= 0.06 and not explained_e:
+        why.append((e, f"foi mais rápida <b>da freada até o ápice</b> (ganhou {_n(e, 2)} s só nesse pedaço): "
+                       "freada mais curta e kart rolando mais solto na tomada de curva"))
+    if s >= 0.06 and not explained_s:
+        why.append((s, f"foi mais rápida <b>do ápice até a reta</b> (ganhou {_n(s, 2)} s nesse pedaço): "
+                       "retomada mais limpa, sem aliviar o acelerador"))
+    why.sort(key=lambda w: -w[0])
+    reasons = [w[1] for w in why[:3]]
+    phase = "na entrada" if e >= s else "na saída"
+    if not reasons:
+        reasons = [f"a diferença foi pequena e espalhada pela curva, um pouco mais {phase}"]
+
+    # o que a volta mais lenta precisa fazer
+    tips = []
+    if b >= BRAKE_M:
+        tips.append(f"Leve o ponto de frenagem {max(2, min(round(b), 8)):.0f} m para frente e solte o freio "
+                    "aos poucos até o ápice (trail braking).")
+    if vmin >= SPEED_KMH and b > -BRAKE_M:
+        tips.append("Use menos freio e menos volante no meio da curva para o kart rolar mais solto.")
+    if b <= -BRAKE_M and vmin >= SPEED_KMH:
+        tips.append("Você está chegando forte demais: freie um pouco antes, com o kart reto, e priorize a saída.")
+    if ACCEL_M <= acc <= 15 or vout >= SPEED_KMH:
+        tips.append("Pense na saída: ápice um pouco mais tarde e acelerador cheio assim que o volante começar a abrir.")
+    if off is not None and off >= LINE_M and len(tips) < 2:
+        tips.append("Feche mais a linha: mire a zebra de dentro no ápice.")
+    if not tips and e >= 0.06 and e >= s:
+        tips.append("Na entrada: freie mais curto e mais forte, com o kart reto, e vá soltando o freio enquanto "
+                    "vira o volante. Assista no vídeo onde a outra volta começa a virar.")
+    if not tips and s >= 0.06:
+        tips.append("Na saída: evite aliviar o acelerador depois do ápice — abra o volante e use a pista toda.")
+    if not tips:
+        tips.append(f"Repita a passagem da {fl}: mesma referência de frenagem e mesma linha.")
+    return {"fast": fl, "slow": sl, "gain": abs(saldo), "phase": phase,
+            "title": f"{fl} ganhou {_n(abs(saldo), 2)} s aqui",
+            "reasons": reasons, "tips": tips[:2],
+            "events": {"ref": {"brake_m": ref["brake_m"], "apex_m": ref["apex_m"], "accel_m": ref["accel_m"]},
+                       "cmp": {"brake_m": cmp["brake_m"], "apex_m": cmp["apex_m"], "accel_m": cmp["accel_m"]}},
+            "callouts": _callouts(b, vmin, acc, vout, fl, sl)}
+
+
+def _callouts(b, vmin, acc, vout, fl, sl) -> list[str]:
+    """Frases curtas para aparecer EM CIMA do vídeo."""
+    out = []
+    if b >= BRAKE_M:
+        out.append(f"{sl} freia {b:.0f} m antes")
+    if vmin >= SPEED_KMH:
+        out.append(f"{fl} +{_n(vmin, 0)} km/h no meio")
+    if ACCEL_M <= acc <= 15:
+        out.append(f"{fl} acelera {acc:.0f} m antes")
+    if vout >= SPEED_KMH:
+        out.append(f"{fl} sai +{_n(vout, 0)} km/h")
+    return out

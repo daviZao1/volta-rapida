@@ -274,7 +274,7 @@ if ctx.ready:
     summ = ctx.stats.summary()
     sub["resumo"] = f"dá para ganhar {n(best.lap_time_s - ctx.stats.ideal_lap_s(), 2)}s"
     sub["curvas"] = f"pior: {summ.iloc[0]['curva']}"
-    sub["comparar"] = "volta x melhor"
+    sub["comparar"] = "volta x volta, curva a curva"
 sub["voltas"] = f"{len(ctx.laps)} voltas"
 sub["extras"] = "detalhes"
 sub["dna"] = "seu estilo"
@@ -289,6 +289,10 @@ PAGES = {
     "frenagem": ("FRENAGEM", braking_page.render),
     "extras": ("EXTRAS", extras.render),
 }
+if ctx.session.metadata.raw.get("Source", [""])[0] == "GoPro":
+    # vídeo: o foco é comparar volta x volta, curva a curva; VOLTAS vai para o fim
+    _order = ["resumo", "curvas", "comparar", "dna", "frenagem", "extras", "voltas"]
+    PAGES = {k: PAGES[k] for k in _order}
 if st.session_state.get("nav") not in PAGES:
     st.session_state["nav"] = "resumo"
 page = st.radio("Navegação", list(PAGES), horizontal=True, label_visibility="collapsed", key="nav",

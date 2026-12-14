@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import json
 import re
-from dataclasses import asdict, dataclass
+from dataclasses import replace, asdict, dataclass
 from pathlib import Path
 
 import numpy as np
@@ -143,6 +143,13 @@ def place_corners(track: list[TrackCorner], profile: pd.DataFrame) -> list[Corne
     if geo:
         from core import geometry
         kap = geometry.curvature(dist, x, y)
+    # ordem das curvas a partir da linha de chegada DESTA sessão (a linha pode ter mudado, ex.: ajuste
+    # ao cronômetro oficial): a 1ª curva depois da linha vira C1
+    def _near(tc):
+        ax, ay = to_local_xy(np.array([tc.apex_lat]), np.array([tc.apex_lon]), lat0, lon0)
+        return int(np.argmin((x - ax[0]) ** 2 + (y - ay[0]) ** 2))
+    ordered = sorted(track, key=_near)
+    track = [replace(tc, number=k + 1) for k, tc in enumerate(ordered)]
     apexes, names, last = [], [], -1
     for tc in sorted(track, key=lambda c: c.number):
         ax, ay = to_local_xy(np.array([tc.apex_lat]), np.array([tc.apex_lon]), lat0, lon0)
@@ -151,6 +158,8 @@ def place_corners(track: list[TrackCorner], profile: pd.DataFrame) -> list[Corne
         i = int(np.argmin(d2))
         if geo:   # refina para o ponto de maior curvatura no sentido da curva (±10 m)
             lo, hi = max(i - 10, last + 1), min(i + 11, len(kap))
+            if hi <= lo:
+                lo, hi = i, i + 1
             sgn = 1.0 if tc.direction == "esquerda" else -1.0
             i = lo + int(np.argmax(sgn * kap[lo:hi]))
             apexes.append(i)
@@ -159,6 +168,8 @@ def place_corners(track: list[TrackCorner], profile: pd.DataFrame) -> list[Corne
             continue
         # refina para o vale de velocidade mais próximo (±15 m)
         lo, hi = max(i - 15, last + 1), min(i + 16, len(speed))
+        if hi <= lo:
+            lo, hi = i, i + 1
         i = lo + int(np.argmin(speed[lo:hi]))
         apexes.append(i)
         names.append(tc.name)

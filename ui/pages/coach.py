@@ -62,9 +62,11 @@ def render(ctx):
           {''.join(f'<p style="margin:0 0 8px;font-size:15.5px">→ {a}</p>' for a in advice)}
         </div>""")
 
+    video = is_video(ctx)
     typ_min = float(rest["min_kmh"].median()) if len(rest) else bp["min_kmh"]
     typ_brk = float(rest["brake_m"].median()) if len(rest) else bp["brake_m"]
-    kpi_row([
+    if not video:
+      kpi_row([
         kpi("Velocidade no ponto mais lento", f"{n(bp['min_kmh'], 0)} <span style='font-size:14px'>km/h</span>",
             f"melhor · típica {n(typ_min, 0)} km/h"),
         kpi("Onde começa a frear", f"{bp['brake_m']:.0f} m",
@@ -78,7 +80,25 @@ def render(ctx):
     st.plotly_chart(corner_best_vs_typical(stats, cn), width="stretch", theme=None,
                     config={"displayModeBar": False})
 
-    laps_by_corner(ctx, cn, ct)
+    if not video:
+        laps_by_corner(ctx, cn, ct)
+    else:
+        html('<div class="vr-sub" style="margin-top:6px">Quer ver cada volta nesta curva, com vídeo? Vá em '
+             '<b>COMPARAR</b>. A tabela volta a volta está em EXTRAS → Curvas — volta a volta.</div>')
+
+
+def is_video(ctx) -> bool:
+    return ctx.session.metadata.raw.get("Source", [""])[0] == "GoPro"
+
+
+def laps_by_corner_screen(ctx):
+    if not ctx.ready:
+        st.info("É preciso ter ao menos 2 voltas comparáveis.")
+        return
+    stats = ctx.stats
+    cn = st.radio("Curva", [c.number for c in stats.corners], horizontal=True, key="ex_curva",
+                  format_func=lambda k: f"C{k}")
+    laps_by_corner(ctx, cn, stats.corner_table(cn))
 
 
 def _phase(title, txt, color):

@@ -25,8 +25,10 @@ def _locate(chapters, t):
     return f, t - t0
 
 
-def _spec(comp, corner, ref_lap, cmp_lap, ref_label, cmp_label):
-    a, b, (r0, r1), (c0, c1) = clips.window(comp, corner)
+def _spec(comp, corner, ref_lap, cmp_lap, ref_label, cmp_label, story=None):
+    ev = (story or {}).get("events")
+    first_brake = min(ev["ref"]["brake_m"], ev["cmp"]["brake_m"]) if ev else None
+    a, b, (r0, r1), (c0, c1) = clips.window(comp, corner, start_m=first_brake)
     d = comp.data
     m = (d["dist_m"] >= a) & (d["dist_m"] <= b)
     dd = d[m].iloc[::2]
@@ -35,12 +37,21 @@ def _spec(comp, corner, ref_lap, cmp_lap, ref_label, cmp_label):
         return {"label": lab, "color": color, "t0": round(lap.start_s + t0, 3), "dur": round(t1 - t0, 3),
                 "t": [round(float(x) - t0, 3) for x in dd[tcol]], "v": [round(float(x), 1) for x in dd[vcol]],
                 "d": [round(float(x), 1) for x in dd["dist_m"]]}
-    return {"a": side(ref_label, "#C8F31D", ref_lap, "t_ref", "speed_ref", r0, r1),
-            "b": side(cmp_label, "#22A6E0", cmp_lap, "t_cmp", "speed_cmp", c0, c1),
-            "apex": float(corner.apex_m), "title": corner.label + (f" · {corner.kind}" if corner.kind else "")}
+    out = {"a": side(ref_label, "#C8F31D", ref_lap, "t_ref", "speed_ref", r0, r1),
+           "b": side(cmp_label, "#22A6E0", cmp_lap, "t_cmp", "speed_cmp", c0, c1),
+           "apex": float(corner.apex_m), "title": corner.label + (f" · {corner.kind}" if corner.kind else "")}
+    if ev:
+        for k, who in (("a", "ref"), ("b", "cmp")):
+            e = ev[who]
+            out[k]["events"] = [{"d": round(float(e["brake_m"]), 1), "kind": "brake", "txt": "FREIA"},
+                                {"d": round(float(e["apex_m"]), 1), "kind": "apex", "txt": "ÁPICE"},
+                                {"d": round(float(e["accel_m"]), 1), "kind": "gas", "txt": "ACELERA"}]
+        out["callouts"] = story.get("callouts", [])
+        out["range"] = [round(float(a), 1), round(float(b), 1)]
+    return out
 
 
-def corner_clip(ctx, comp, corner, ref_lap, cmp_lap, ref_label, cmp_label, key: str):
+def corner_clip(ctx, comp, corner, ref_lap, cmp_lap, ref_label, cmp_label, key: str, story=None):
     src = ctx.extras.get("clip")
     if not src:
         return
@@ -67,6 +78,6 @@ def corner_clip(ctx, comp, corner, ref_lap, cmp_lap, ref_label, cmp_label, key: 
         html('<div class="vr-sub">As duas voltas saem do mesmo ponto da pista, cada uma no seu tempo real. '
              'Veja onde cada uma freia, por onde passa no ápice e quem sai mais rápido.</div>')
     else:
-        spec = _spec(comp, corner, ref_lap, cmp_lap, ref_label, cmp_label)
+        spec = _spec(comp, corner, ref_lap, cmp_lap, ref_label, cmp_label, story)
         spec["files"], spec["starts"] = src["names"], src["starts"]
         clip_player(spec, key=f"clipp_{key}_{corner.number}")

@@ -14,6 +14,7 @@ from core import library
 from ui import account
 from core.compare import combined_best, compare_laps
 from core.sections import corner_comparison, headline
+from core.coach_text import gain_story
 from ui.clip_view import corner_clip
 from core.track import corners_for_profile, track_key
 from ui import theme as T
@@ -83,6 +84,78 @@ def loss_bars(ctab, cmp_label):
     fig = _base_layout(fig, max(220, 34 * len(t) + 80))
     fig.update_layout(margin=dict(l=52, r=40, t=16, b=48), showlegend=False)
     return fig
+
+
+def _is_video(ctx) -> bool:
+    return ctx.session.metadata.raw.get("Source", [""])[0] == "GoPro"
+
+
+def _stories(ctab, ref_label, cmp_label):
+    out = {}
+    for r in ctab.itertuples():
+        out[r.curva] = gain_story(r.m_ref, r.m_cmp, r.entrada, r.saida, r.linha_m, ref_label, cmp_label)
+    return out
+
+
+def corner_focus(ctx, comp, ctab, corners, ref_lap, cmp_lap, ref_label, cmp_label, same_session):
+    """
+    O coração da análise de vídeo: UMA curva por vez — quem ganhou, como ganhou, o que fazer — e o vídeo
+    das duas voltas lado a lado, com os avisos de FREIA / ÁPICE / ACELERA aparecendo em cima de cada uma.
+    """
+    st_ = _stories(ctab, ref_label, cmp_label)
+    gap = comp.final_delta_s
+    fast, slow = (ref_label, cmp_label) if gap > 0 else (cmp_label, ref_label)
+    wins = ctab.assign(a=ctab["saldo"].abs()).sort_values("a", ascending=False)
+    big = [r for r in wins.itertuples() if r.a >= 0.05][:3]
+    if abs(gap) < 0.02:
+        verdict = f"As duas voltas ficaram praticamente iguais."
+    else:
+        where = " e ".join(f"<b>{r.curva}</b>" for r in big[:2]) if big else "pequenos pedaços da volta"
+        verdict = (f"A <b>{fast}</b> foi <b>{n(abs(gap), 2)} s</b> mais rápida que a {slow}. "
+                   f"A diferença está principalmente na {where}.")
+    html(f'<div class="vr-card" style="font-size:18px;line-height:1.45">{verdict}</div>')
+
+    names = [c.label for c in corners]
+    saldo = dict(zip(ctab["curva"], ctab["saldo"]))
+    default = big[0].curva if big else names[0]
+    if st.session_state.get("cmp_focus") not in names:
+        st.session_state["cmp_focus"] = default
+
+    def lab(k):
+        v = saldo.get(k, 0.0)
+        dot = "🔴" if v > 0.05 else ("🟢" if v < -0.05 else "⚪")
+        return f"{dot} {k}"
+
+    html('<div class="vr-sub" style="margin-top:10px">Escolha a curva · 🔴 a ' + cmp_label + ' perdeu tempo · '
+         '🟢 a ' + cmp_label + ' ganhou · ⚪ igual</div>')
+    cname = st.radio("Curva", names, horizontal=True, label_visibility="collapsed", key="cmp_focus",
+                     format_func=lab)
+    corner = next(c for c in corners if c.label == cname)
+    stry = st_[cname]
+    v = saldo.get(cname, 0.0)
+    kind = f' <span style="color:#AEB6C2;font-size:18px">· {corner.kind}</span>' if corner.direction else ""
+    head = (f"Passagem igual nas duas voltas" if abs(v) < 0.03 else stry["title"])
+    col = T.LIME if abs(v) < 0.03 else (T.LIME if stry["fast"] == cmp_label else T.RED)
+    html(f"""<div class="vr-card" style="border-left:4px solid {col}">
+      <div style="font-family:{T.FONT_HEAD};font-size:28px;font-weight:700;font-style:italic">{cname}{kind}</div>
+      <div style="font-size:20px;font-weight:700;margin:2px 0 10px;color:{col}">{head}</div>
+      <div class="vr-eyebrow" style="margin-bottom:4px">Como a {stry['fast']} fez a diferença</div>
+      {''.join(f'<div style="font-size:16px;margin:3px 0">✔ {x[0].upper() + x[1:]}.</div>' for x in stry['reasons'])}
+      <div class="vr-eyebrow" style="margin:12px 0 4px;color:{T.LIME}">O que fazer na {stry['slow']}</div>
+      {''.join(f'<div style="font-size:16px;margin:3px 0">→ {x}</div>' for x in stry['tips'])}
+    </div>""")
+    if same_session:
+        corner_clip(ctx, comp, corner, ref_lap, cmp_lap, ref_label, cmp_label, key="focus", story=stry)
+
+    others = [r for r in wins.itertuples() if r.curva != cname and r.a >= 0.05]
+    if others:
+        html('<div class="vr-section" style="font-size:20px">As outras curvas</div>')
+        lines = []
+        for r in others:
+            sr = st_[r.curva]
+            lines.append(f'<div style="padding:7px 0;border-bottom:1px solid #1E232B;font-size:15px">'
+                         f'<b>{r.curva}</b> — {sr["title"]}: {sr["reasons"][0]}.</div>')
+        html('<div class="vr-card">' + "".join(lines) + "</div>")
 
 
 def render(ctx):
@@ -160,7 +233,8 @@ def render(ctx):
     # ---------- resumo ----------
     gap = comp.final_delta_s
     gcol = T.RED if gap > 0 else T.LIME
-    html(f"""<div class="vr-tiles">
+    if not _is_video(ctx):
+      html(f"""<div class="vr-tiles">
       <div class="vr-tile"><div class="lbl0" style="color:{T.LIME}">● {ref_label}</div><div class="v">{fmt_lap(ref_lap.lap_time_s)}</div>
         <div class="s">referência</div></div>
       <div class="vr-tile"><div class="lbl0" style="color:{T.CYAN}">● {cmp_label}</div><div class="v">{fmt_lap(cmp_lap.lap_time_s)}</div>
@@ -171,11 +245,14 @@ def render(ctx):
         <div class="s">o melhor trecho de cada uma</div></div>
     </div>""")
     same = cmp_s is None
-    for line in headline(comp, ctab, None if same else f"A volta de {cmp_label}",
-                         None if same else f"a de {ref_label}"):
+    for line in ([] if _is_video(ctx) else headline(comp, ctab, None if same else f"A volta de {cmp_label}",
+                         None if same else f"a de {ref_label}")):
         st.markdown("- " + line)
 
-    tabs = st.tabs(["Telemetria", "Replay", "Curva a curva"])
+    video = _is_video(ctx)
+    names_t = ["Curva a curva", "Replay", "Telemetria"] if video else ["Telemetria", "Replay", "Curva a curva"]
+    tabs_l = st.tabs(names_t)
+    tabs = [tabs_l[names_t.index(k)] for k in ("Telemetria", "Replay", "Curva a curva")]
     cfg_plot = {"displayModeBar": False}
     with tabs[0]:
         comps, names, colors = [comp], [cmp_label], [T.CYAN]
@@ -193,6 +270,9 @@ def render(ctx):
         else:
             st.info("O replay precisa de GPS nas duas voltas.")
     with tabs[2]:
+      if video:
+        corner_focus(ctx, comp, ctab, corners, ref_lap, cmp_lap, ref_label, cmp_label, cmp_s is None)
+      else:
         html('<div class="vr-sub">Curvas ordenadas pelo tempo que a volta comparada perdeu.</div>')
         st.plotly_chart(loss_bars(ctab, cmp_label), width="stretch", theme=None, config=cfg_plot)
         same_session = cmp_s is None
