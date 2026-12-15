@@ -27,6 +27,9 @@ def render(ctx):
     summ = stats.summary()
     coach = build_coach(ctx)
 
+    # ---------- briefing para a próxima saída (o que o piloto lê ao descer do kart) ----------
+    briefing(ctx, rep, coach, summ)
+
     # ---------- números principais ----------
     sc = coach.consistency
     sc_color = T.LIME if sc >= 70 else (T.AMBER if sc >= 55 else T.RED)
@@ -45,16 +48,8 @@ def render(ctx):
     <div class="vr-sub">Volta teórica (melhores setores S1+S2+S3): <b class="mono">{fmt_lap(coach.theoretical_s)}</b>.
     Você já fez cada pedaço; falta juntar tudo na mesma volta.</div>""")
 
-    # ---------- foco ----------
-    top = rep.top[0]
-    html(f"""<div class="vr-focus"><div>
-      <div class="vr-eyebrow" style="color:{T.LIME}">Seu foco para a próxima sessão</div>
-      <div style="margin-top:6px"><span class="tag">{top.label}</span><span class="loss">+{n(top.loss)} s por volta</span></div>
-      <div class="txt"><b>{top.diagnosis}.</b> {top.advice[0]}</div>
-    </div></div>""")
-
     # ---------- 3 coisas ----------
-    section("Faça estas 3 coisas", "Toque numa curva para ver o que está acontecendo.")
+    section("Os 3 ajustes na pista", "Toque numa curva para ver o que está acontecendo nela.")
     cols = st.columns(3)
     items = insights.plan(summ, ctx.braking.repeatability() if ctx.braking else None)
     advice = {c.label: c for c in rep.top}
@@ -91,6 +86,77 @@ def render(ctx):
                        file_name=f"volta-rapida-{(ctx.session.metadata.session or 'sessao').replace(' ', '_')}.html",
                        mime="text/html", width="stretch", key="dl_onepage",
                        help="Abre em qualquer celular ou PC. Para PDF: abrir › Compartilhar/Imprimir › Salvar como PDF.")
+
+
+def _next_label(ctx) -> str:
+    video = ctx.session.metadata.raw.get("Source", [""])[0] == "GoPro"
+    return "próxima bateria" if video else "próxima saída de pista"
+
+
+_ACTIONS = (
+    (("saída", "retomada", "acelera mais tarde"), "ápice um pouco mais tarde e acelerador cheio assim que o kart apontar para a reta"),
+    (("inconsistente",), "escolha uma referência fixa (zebra, placa) e freie sempre nela"),
+    (("cedo", "antes"), "atrase a frenagem 2–3 m por volta e solte o freio aos poucos até o ápice"),
+    (("mínima", "v-mín", "meio"), "menos freio e volante mais suave para carregar velocidade no meio da curva"),
+    (("varia",), "repita a mesma linha e o mesmo ponto de frenagem da sua melhor passagem"),
+    (("tarde demais", "passou do ponto"), "freie um pouco antes, com o kart reto, e priorize a saída"),
+)
+
+
+def _short_action(diag: str, action: str) -> str:
+    """Uma ação curta para o briefing (o texto completo continua em CURVAS)."""
+    d = diag.lower()
+    for keys, txt in _ACTIONS:
+        if any(k in d for k in keys):
+            return txt
+    a = action.split(" — ")[0].split(": ")[0]
+    return a if a else "repita a linha da sua melhor passagem"
+
+
+def plan_lines(ctx, rep, summ):
+    """As 3 ações da próxima sessão, em frases curtas (curva, o que fazer, quanto vale)."""
+    items = insights.plan(summ, ctx.braking.repeatability() if ctx.braking else None)
+    advice = {c.label: c for c in rep.top}
+    out = []
+    for it in items:
+        if it["kind"] == "work":
+            c = advice.get(it["label"])
+            sents = [x.strip().rstrip(".") for x in (c.advice[0] if c else "").split(". ") if x.strip()]
+            action = sents[1] if len(sents) > 1 else (sents[0] if sents else "")
+            action = action[:1].lower() + action[1:] if action else ""
+            diag = str(it["diag"]).rstrip(".")
+            tip = f"{diag.replace(': ', ' (', 1) + (')' if ': ' in diag else '')} → {_short_action(diag, action)}"
+            out.append((it["label"], tip[:1].upper() + tip[1:], it["gain"]))
+        else:
+            out.append((it["label"], "Mantenha → é sua curva mais regular, continue fazendo igual", 0.0))
+    return out
+
+
+def briefing(ctx, rep, coach, summ):
+    """Cartão no topo: meta + 3 ajustes, pronto para mandar no WhatsApp (para você ou para o seu coach)."""
+    import urllib.parse
+    best = ctx.best
+    lines = plan_lines(ctx, rep, summ)
+    nxt = _next_label(ctx)
+    items = "".join(
+        f'<div style="display:flex;gap:10px;margin:6px 0;align-items:baseline">'
+        f'<span class="mono" style="color:{T.LIME};font-weight:700;min-width:22px">{i}.</span>'
+        f'<span><b>{lab}</b> — {tip}'
+        + (f' <span class="mono" style="color:{T.AMBER}">(+{n(g, 2)} s)</span>' if g > 0 else "")
+        + '</span></div>'
+        for i, (lab, tip, g) in enumerate(lines, 1))
+    html(f"""<div class="vr-card" style="border-left:4px solid {T.LIME};margin-bottom:14px">
+      <div class="vr-eyebrow" style="color:{T.LIME}">Briefing para a {nxt}</div>
+      <div style="font-size:19px;font-weight:700;margin:6px 0 4px">Meta: {fmt_lap(coach.target_s)}
+        <span style="font-size:14px;color:{T.MUTED};font-weight:400"> · sua melhor foi {fmt_lap(best.lap_time_s)}</span></div>
+      {items}
+    </div>""")
+    txt = (f"🏁 Volta Rápida — briefing para a {nxt}\n"
+           f"Melhor volta: {fmt_lap(best.lap_time_s)} · meta: {fmt_lap(coach.target_s)}\n"
+           + "\n".join(f"{i}. {lab}: {tip}" + (f" (+{n(g, 2)} s)" if g > 0 else "")
+                       for i, (lab, tip, g) in enumerate(lines, 1)))
+    st.link_button("📲 Mandar o briefing no WhatsApp", "https://wa.me/?text=" + urllib.parse.quote(txt),
+                   width="stretch")
 
 
 def laps_overview(ctx):
