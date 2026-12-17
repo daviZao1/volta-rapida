@@ -38,9 +38,9 @@ Deve terminar com "passed".
   - Ligue o GPS da câmera: Preferências › Regional › GPS. Espere o sinal antes de sair do box.
   - Capítulos (GX01…, GX02…) da mesma gravação: selecione todos juntos.
   - Sem arquivo ainda? Marque "exemplo GoPro (simulado)".
-- **Vídeo com velocímetro na tela** — para vídeo que passou por rede social/WhatsApp (sem telemetria), mas mostra
-  velocímetro e mapa desenhados (ex.: GoPro Quik). O servidor lê os números da imagem (`core/overlay.py`):
-  valores aproximados. No Streamlit Cloud precisa do `packages.txt` (instala o Tesseract).
+  - Vídeo sem o GPS da GoPro não é analisado: o app explica como copiar o arquivo original do cartão.
+    (O leitor de velocímetro desenhado e a análise só pela imagem — `core/overlay.py`, `core/visual_laps.py` —
+    ficaram fora do app por decisão de produto, dez/2026.)
 - **MyChron (CSV do Race Studio)** — análise completa (velocidade, RPM, GPS, frenagem).
 - **Minhas sessões** — todo arquivo aberto fica guardado (`data/library/`) para reabrir e comparar.
 

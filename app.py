@@ -20,8 +20,6 @@ from core.laps import fit_official, parse_official
 from core.gopro_session import load_gopro_session, session_from_telemetry, telemetry_from_browser
 from core.laps import best_lap, build_laps
 from ui.gopro_reader import gopro_reader
-from ui import visual_view
-from ui.overlay_source import overlay_source
 from core.importer import load_session
 from ui import theme as T
 from ui.components import brand, fmt_date, fmt_lap, html, n
@@ -109,8 +107,7 @@ panel = st.expander("➕  Nova sessão · vídeo da GoPro ou CSV do MyChron",
                     expanded=not st.session_state.get("_seen_session", False), key="painel",
                     on_change=lambda: None)
 with panel:
-    kinds = (["GoPro (vídeo)"] if cfg.ENABLE_GOPRO else []) + ["Vídeo com velocímetro na tela", "MyChron (CSV)",
-                                                                "Minhas sessões"]
+    kinds = (["GoPro (vídeo)"] if cfg.ENABLE_GOPRO else []) + ["MyChron (CSV)", "Minhas sessões"]
     kind = st.radio("Fonte dos dados", kinds, horizontal=True, key="fonte", label_visibility="collapsed")
 
 source, name, chapters = None, None, None
@@ -140,12 +137,6 @@ if kind == "Minhas sessões":
                     source = "gopro"
                 else:
                     source, name = p.read_bytes(), e["arquivo"]
-elif kind == "Vídeo com velocímetro na tela":
-    with panel:
-        tel_ov, track_ov = overlay_source()
-    if tel_ov is not None:
-        session, name = _gopro_from_browser(tel_ov, track_ov)
-        source, tel_in = "gopro", tel_ov
 elif kind == "MyChron (CSV)":
     with panel:
         c1, c2 = st.columns([1.4, 1])
@@ -172,16 +163,6 @@ else:  # GoPro: a telemetria é lida no navegador; o vídeo não é enviado
                                      help="Em branco: reconhece a pista pelo GPS, se ela já foi analisada antes.")
             html('<div class="vr-sub">Como tirar o vídeo certo: cartão da câmera › pasta DCIM › arquivo '
                  '<b>GX01….MP4</b>. GPS ligado em Preferências › Regional › GPS.</div>')
-    if tel is not None and not demo and tel.get("kind") == "visual":
-        # vídeo sem GPS (Quik, GoPro Player, celular, editado): análise pela imagem
-        vis_json = json.dumps(tel, separators=(",", ":"))
-        vh = access_file_hash(tel["frames"].encode())
-        if not account.gate(vh, f"{(tel.get('files') or ['vídeo'])[0]} · análise pela imagem"):
-            st.stop()
-        st.session_state["_seen_session"] = True
-        with st.spinner("Reconhecendo a pista e as voltas pela imagem…"):
-            visual_view.render(tel, vis_json)
-        st.stop()
     if tel is not None and not demo:
         session, name = _gopro_from_browser(tel, track_in.strip())
         source, tel_in = "gopro", tel
