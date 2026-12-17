@@ -9,6 +9,7 @@ Cálculos em core/, gráficos em viz/. Nenhuma regra de negócio aqui.
 import gzip
 import io
 import json
+import os
 from pathlib import Path
 
 import numpy as np
@@ -237,6 +238,8 @@ html(f"""<div class="vr-strip"><div class="who"><div class="t">{meta.session or 
 if free_example:
     html('<div class="vr-sub" style="margin:-4px 0 8px">Você está vendo um exemplo. Para analisar a sua sessão, '
          'abra <b>Nova sessão</b> acima.</div>')
+if not chapters and free_example and os.environ.get("VR_TEST_VIDEO"):   # só desenvolvimento: vídeo falso no exemplo
+    chapters = [(os.environ["VR_TEST_VIDEO"], 0.0)]
 if chapters:
     ctx.extras["video"] = {"port": ensure_server(), "sources": video_sources(chapters)}
 # vídeo para os clipes "curva lado a lado"
