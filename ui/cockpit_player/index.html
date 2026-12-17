@@ -1,0 +1,335 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8">
+<style>
+  *{box-sizing:border-box}
+  html,body{margin:0;background:transparent;color:#E8ECF1;font-family:Barlow,system-ui,sans-serif;font-size:14px}
+  .ck{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:10px}
+  @media (max-width:900px){.ck{grid-template-columns:1fr}}
+  .pane{background:#12151A;border:1px solid #232830;border-radius:10px;padding:10px}
+  .eyebrow{font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:#8A93A2;font-weight:700}
+  .vids{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+  @media (max-width:560px){.vids{grid-template-columns:1fr}}
+  .cell{position:relative;background:#000;border-radius:8px;overflow:hidden;aspect-ratio:16/9}
+  .cell.lead{outline:2px solid #C8F31D}
+  video{width:100%;height:100%;object-fit:cover;display:block}
+  .hud{position:absolute;left:0;right:0;top:0;display:flex;justify-content:space-between;align-items:flex-start;
+       padding:7px 9px;background:linear-gradient(#000d,#0000);font-weight:700}
+  .hud .lab{font-family:'Barlow Condensed',sans-serif;font-style:italic;font-size:18px}
+  .hud .num{font-family:'JetBrains Mono',monospace;font-size:13px;text-align:right;line-height:1.3}
+  .spd{position:absolute;left:9px;bottom:8px;background:#000b;border-radius:8px;padding:3px 9px;
+       font-family:'Barlow Condensed',sans-serif;font-style:italic;font-weight:800;font-size:30px;line-height:1}
+  .spd small{font-size:12px;font-weight:600;margin-left:2px;color:#AEB6C2}
+  .call{position:absolute;left:50%;top:42%;transform:translate(-50%,-50%) scale(.6);opacity:0;transition:all .18s;
+        display:flex;flex-direction:column;align-items:center;gap:2px;pointer-events:none;filter:drop-shadow(0 2px 6px #000)}
+  .call.on{opacity:1;transform:translate(-50%,-50%) scale(1)}
+  .call .arw{font-size:40px;line-height:1}
+  .call .txt{font-family:'Barlow Condensed',sans-serif;font-weight:800;font-style:italic;font-size:20px;padding:2px 10px;border-radius:6px}
+  .brake .arw{color:#EF4E3F}.brake .txt{background:#EF4E3F;color:#fff}
+  .apex .arw{color:#F0A422}.apex .txt{background:#F0A422;color:#111}
+  .gas .arw{color:#C8F31D}.gas .txt{background:#C8F31D;color:#0B0D10}
+  .bar{display:flex;align-items:center;gap:8px;margin-top:8px;flex-wrap:wrap}
+  button{background:#1B2028;color:#E8ECF1;border:1px solid #2C333D;border-radius:8px;padding:7px 12px;cursor:pointer;
+         font:600 13px Barlow,system-ui,sans-serif;min-height:36px}
+  button.on{background:#C8F31D;color:#0B0D10;border-color:#C8F31D}
+  .gap{font-family:'JetBrains Mono',monospace;font-size:20px;font-weight:700;margin-left:auto}
+  .seg{position:relative;height:26px;margin-top:8px;background:#0B0D10;border-radius:6px;cursor:pointer}
+  .seg .blk{position:absolute;top:3px;bottom:3px;border-radius:4px;overflow:hidden;border:1px solid #0B0D10;display:flex;align-items:center;justify-content:center;
+            font-size:11px;font-weight:700;color:#0B0D10}
+  .seg .cur{position:absolute;top:0;bottom:0;width:2px;background:#fff;box-shadow:0 0 6px #fff}
+  canvas{width:100%;display:block}
+  .chart{margin-top:8px;background:#0B0D10;border-radius:8px;padding:6px 8px}
+  .chart .hd{display:flex;justify-content:space-between;font-size:11px;color:#8A93A2;margin-bottom:2px}
+  .say{margin-top:10px;border-left:4px solid #8A93A2;background:#0B0D10;border-radius:8px;padding:10px 12px;min-height:96px}
+  .say h3{margin:0;font-family:'Barlow Condensed',sans-serif;font-style:italic;font-size:22px}
+  .say .t{font-weight:700;font-size:16px;margin:2px 0 6px}
+  .say div.l{margin:3px 0;line-height:1.35}
+  .card{border:1px solid #232830;border-left:4px solid #8A93A2;border-radius:8px;padding:8px 10px;margin-top:8px;cursor:pointer;background:#0F1216}
+  .card.act{border-color:#C8F31D;background:#161B12}
+  .card .r1{display:flex;justify-content:space-between;align-items:center;gap:6px}
+  .card b{font-family:'Barlow Condensed',sans-serif;font-style:italic;font-size:17px}
+  .tag{font-size:10.5px;font-weight:800;letter-spacing:.06em;padding:2px 6px;border-radius:4px}
+  .ms{font-family:'JetBrains Mono',monospace;font-weight:700;font-size:13px}
+  .card .tx{font-size:13px;color:#C9D0DA;margin-top:3px;line-height:1.3}
+  .pick{display:flex;flex-direction:column;gap:8px;align-items:flex-start;color:#AEB6C2}
+  label.btn{background:#C8F31D;color:#0B0D10;font-weight:700;padding:10px 16px;border-radius:8px;cursor:pointer}
+  input[type=file]{display:none}
+  .lg{display:flex;gap:12px;font-size:12px;color:#AEB6C2;margin-top:6px;flex-wrap:wrap}
+  .lg i{display:inline-block;width:10px;height:3px;margin-right:5px;vertical-align:middle}
+</style></head>
+<body><div id="root"></div>
+<script>
+const SL = {
+  send(type, data) { window.parent.postMessage(Object.assign({isStreamlitMessage: true, type}, data), "*"); },
+  height() { this.send("streamlit:setFrameHeight", {height: document.body.scrollHeight + 6}); }
+};
+const store = (() => { try { return window.parent.__vrClipFiles = window.parent.__vrClipFiles || {}; } catch (e) { return window.__vrClipFiles = {}; } })();
+const RED = "#EF4E3F", LIME = "#C8F31D", CYAN = "#22A6E0", AMB = "#F0A422";
+const ARW = {brake: "▼", apex: "◆", gas: "▲"}, TXT = {brake: "FREIA", apex: "ÁPICE", gas: "ACELERA"};
+let S = null, V = [], raf = 0, rate = 1, mode = "pista", playing = false, curIdx = -1, shown = [{}, {}];
+let base = [0, 0];            // tempo DENTRO do arquivo onde cada volta começa
+let wall0 = 0, lap0 = 0;      // relógio do modo "tempo real"
+
+// ---------------------------------------------------------------- utilidades
+function interp(x, xs, ys) {
+  const n = xs.length; if (x <= xs[0]) return ys[0]; if (x >= xs[n - 1]) return ys[n - 1];
+  let lo = 0, hi = n - 1; while (hi - lo > 1) { const m = (lo + hi) >> 1; if (xs[m] <= x) lo = m; else hi = m; }
+  const f = (x - xs[lo]) / ((xs[hi] - xs[lo]) || 1); return ys[lo] + f * (ys[hi] - ys[lo]);
+}
+const fmt = (s) => { const m = Math.floor(s / 60), r = s - 60 * m; return (m ? m + ":" + (r < 10 ? "0" : "") : "") + r.toFixed(2); };
+const sgn = (x, k = 2) => (x >= 0 ? "+" : "−") + Math.abs(x).toFixed(k);
+const L = () => S.d[S.d.length - 1];
+function locate(t) {          // tempo da sessão -> [fonte, tempo no arquivo]
+  if (S.server) {
+    let i = 0; S.server.sources.forEach((s, k) => { if (t >= s.start) i = k; });
+    const s = S.server.sources[i], b = location.protocol + "//" + location.hostname + ":" + S.server.port + s.path;
+    return [b, t - s.start];
+  }
+  let i = 0; S.starts.forEach((s, k) => { if (t >= s) i = k; });
+  return [S.files[i], t - S.starts[i]];
+}
+function missing() { return S.server ? [] : S.files.filter((n) => !store[n]); }
+
+// ---------------------------------------------------------------- tela
+function render() {
+  const root = document.getElementById("root"); cancelAnimationFrame(raf); playing = false;
+  if (missing().length) {
+    root.innerHTML = `<div class="pane pick"><b style="color:#E8ECF1;font-size:16px">🎥 Cockpit · ${S.ref.label} x ${S.cmp.label}</b>
+      <div>Para ver as duas voltas inteiras em vídeo, escolha de novo o vídeo da sessão (${missing().join(", ")}).
+      Ele toca aqui no seu aparelho e não é enviado.</div>
+      <label class="btn">Escolher o vídeo<input type="file" accept="video/*,.mp4,.MP4" multiple></label></div>`;
+    root.querySelector("input").onchange = (e) => {
+      for (const f of e.target.files) store[f.name] = f;
+      if (missing().length && e.target.files.length === 1 && S.files.length === 1) store[S.files[0]] = e.target.files[0];
+      render();
+    };
+    SL.height(); return;
+  }
+  const lead = S.ref.time <= S.cmp.time ? 0 : 1, gapT = S.cmp.time - S.ref.time;
+  root.innerHTML = `<div class="ck"><div>
+    <div class="pane">
+      <div class="vids">${[S.ref, S.cmp].map((s, i) => `<div class="cell ${i === lead ? "lead" : ""}">
+        <video id="v${i}" muted playsinline preload="auto"></video>
+        <div class="hud"><span class="lab" style="color:${s.color}">${s.label}${i === lead ? " · mais rápida" : ""}</span>
+          <span class="num"><span id="lt${i}">0.00</span><br><span style="color:#8A93A2">${fmt(s.time)}</span></span></div>
+        <div class="spd" style="color:${s.color}"><span id="sp${i}">—</span><small>km/h</small></div>
+        <div class="call" id="c${i}"><div class="arw"></div><div class="txt"></div></div></div>`).join("")}
+      </div>
+      <div class="bar">
+        <button id="play" class="on">▶ Play</button>
+        <button id="prev">⏮ curva</button><button id="next">curva ⏭</button>
+        <button id="spd">½×</button>
+        <button id="mode" title="Mesmo ponto: o vídeo de baixo segue o de cima, sempre no mesmo lugar da pista. Tempo real: cada volta no seu tempo, como uma corrida.">📍 Mesmo ponto da pista</button>
+        <span class="gap" id="gap"></span>
+      </div>
+      <div class="seg" id="seg"></div>
+      <div class="chart"><div class="hd"><span>VELOCIDADE (km/h)</span><span>
+        <span style="color:${LIME}">━ ${S.ref.label}</span> &nbsp; <span style="color:${CYAN}">━ ${S.cmp.label}</span></span></div>
+        <canvas id="cv" height="90"></canvas></div>
+      <div class="chart"><div class="hd"><span>DIFERENÇA DE TEMPO (${S.cmp.label} x ${S.ref.label})</span>
+        <span><span style="color:${RED}">▲ ${S.cmp.label} perdendo</span> · <span style="color:${LIME}">▼ ganhando</span></span></div>
+        <canvas id="cd" height="70"></canvas></div>
+      <div class="say" id="say"></div>
+    </div></div>
+    <div><div class="pane"><div class="eyebrow">Mapa da pista</div><canvas id="map" height="210"></canvas>
+      <div class="lg"><span><i style="background:${LIME}"></i>${S.ref.label}</span><span><i style="background:${CYAN}"></i>${S.cmp.label}</span></div></div>
+      <div class="pane" style="margin-top:10px"><div class="eyebrow">Curva a curva · ${S.cmp.label} x ${S.ref.label}</div>
+        <div style="font-size:12.5px;color:#8A93A2;margin-top:3px">Total: ${S.cmp.label} ${sgn(gapT)} s. Toque numa curva para ir até ela.</div>
+        <div id="cards" style="max-height:560px;overflow:auto;padding-right:4px"></div></div></div></div>`;
+  buildSeg(); buildCards(); drawCharts(0); drawMap(0, 0); say(-1, 0);
+  V = [S.ref, S.cmp].map((s, i) => {
+    const v = document.getElementById("v" + i), [src, t] = locate(s.t0);
+    v.src = S.server ? src : URL.createObjectURL(store[src]); base[i] = t; return v;
+  });
+  document.getElementById("play").onclick = () => playing ? pause() : play();
+  document.getElementById("spd").onclick = (e) => { rate = rate === 1 ? 0.5 : 1; e.target.textContent = rate === 1 ? "½×" : "1×"; e.target.classList.toggle("on", rate !== 1); if (playing) play(true); };
+  document.getElementById("mode").onclick = (e) => {
+    mode = mode === "pista" ? "real" : "pista";
+    e.target.textContent = mode === "pista" ? "📍 Mesmo ponto da pista" : "⏱ Tempo real (corrida)";
+    seekTo(posNow()); if (playing) play(true);
+  };
+  document.getElementById("prev").onclick = () => jump(-1);
+  document.getElementById("next").onclick = () => jump(1);
+  Promise.all(V.map((v) => new Promise((r) => { if (v.readyState >= 1) r(); else v.onloadedmetadata = r; }))).then(() => seekTo(0));
+  window.addEventListener("resize", () => { drawCharts(posNow()); drawMap(posNow(), posNow()); SL.height(); });
+  SL.height();
+}
+function buildSeg() {
+  const seg = document.getElementById("seg");
+  S.corners.forEach((c, k) => {
+    const b = document.createElement("div"); b.className = "blk";
+    const a = Math.max(c.seg_a, 0) / L(), w = (Math.min(c.seg_b, L()) - Math.max(c.seg_a, 0)) / L();
+    b.style.left = (a * 100) + "%"; b.style.width = (w * 100) + "%";
+    b.style.background = Math.abs(c.saldo) < 0.03 ? "#5A6270" : (c.saldo > 0 ? RED : LIME);
+    b.textContent = c.label.split(" ")[0]; b.onclick = (e) => { e.stopPropagation(); goCorner(k); };
+    seg.appendChild(b);
+  });
+  const cur = document.createElement("div"); cur.className = "cur"; cur.id = "cur"; seg.appendChild(cur);
+  seg.onclick = (e) => { const r = seg.getBoundingClientRect(); seekTo((e.clientX - r.left) / r.width * L()); };
+}
+function buildCards() {
+  const box = document.getElementById("cards");
+  const order = S.corners.map((c, k) => k).sort((a, b) => Math.abs(S.corners[b].saldo) - Math.abs(S.corners[a].saldo));
+  box.innerHTML = order.map((k) => {
+    const c = S.corners[k], eq = Math.abs(c.saldo) < 0.03, lose = c.saldo > 0;
+    const col = eq ? "#8A93A2" : (lose ? RED : LIME);
+    const tag = eq ? "IGUAL" : (lose ? `${S.ref.label} MELHOR` : `${S.cmp.label} MELHOR`);
+    return `<div class="card" id="cd${k}" style="border-left-color:${col}"><div class="r1"><b>${c.label}</b>
+      <span class="tag" style="background:${col}22;color:${col}">${tag}</span>
+      <span class="ms" style="color:${col}">${eq ? "±0" : sgn(c.saldo * 1000, 0) + " ms"}</span></div>
+      <div class="tx">${eq ? "As duas voltas passaram igual aqui." : c.reasons[0][0].toUpperCase() + c.reasons[0].slice(1) + "."}</div></div>`;
+  }).join("");
+  S.corners.forEach((c, k) => { document.getElementById("cd" + k).onclick = () => goCorner(k); });
+}
+
+// ---------------------------------------------------------------- comentário ao vivo
+function cornerAt(pos) { return S.corners.findIndex((c) => pos >= c.start - 20 && pos <= c.end); }
+function say(k, pos) {
+  const el = document.getElementById("say");
+  if (k < 0) {
+    const nx = S.corners.find((c) => c.start - 20 > pos);
+    const lose = S.corners.filter((c) => c.saldo >= 0.05).sort((a, b) => b.saldo - a.saldo);
+    const win = S.corners.filter((c) => c.saldo <= -0.05).sort((a, b) => a.saldo - b.saldo);
+    el.style.borderLeftColor = "#8A93A2";
+    el.innerHTML = `<h3>${nx ? "Reta · próxima: " + nx.label : "Reta final"}</h3>
+      <div class="l">A ${S.cmp.time > S.ref.time ? S.ref.label : S.cmp.label} fechou a volta
+        <b>${Math.abs(S.cmp.time - S.ref.time).toFixed(2)} s</b> mais rápido.</div>
+      ${lose.length ? `<div class="l"><b style="color:${RED}">Onde a ${S.cmp.label} perde:</b> ${lose.slice(0, 3).map((c) => `${c.label} (${sgn(c.saldo)} s)`).join(", ")}.</div>` : ""}
+      ${win.length ? `<div class="l"><b style="color:${LIME}">Onde a ${S.cmp.label} já é melhor:</b> ${win.slice(0, 3).map((c) => `${c.label} (${sgn(c.saldo)} s)`).join(", ")}.</div>` : ""}`;
+    return;
+  }
+  const c = S.corners[k], eq = Math.abs(c.saldo) < 0.03, col = eq ? "#8A93A2" : (c.saldo > 0 ? RED : LIME);
+  el.style.borderLeftColor = col;
+  el.innerHTML = `<h3>${c.label}${c.kind ? ` <span style="color:#8A93A2;font-size:16px">· ${c.kind}</span>` : ""}</h3>
+    <div class="t" style="color:${col}">${c.title}</div>
+    ${eq ? `<div class="l">As duas voltas freiam, contornam e aceleram praticamente no mesmo lugar aqui.</div>` : `<div class="l" style="color:#8A93A2;font-size:12px;font-weight:700;letter-spacing:.08em">O QUE A ${c.fast.toUpperCase()} FAZ MELHOR</div>
+    ${c.reasons.map((r) => `<div class="l">✔ ${r[0].toUpperCase() + r.slice(1)}.</div>`).join("")}
+    <div class="l" style="color:${LIME};font-size:12px;font-weight:700;letter-spacing:.08em;margin-top:6px">O QUE FAZER NA ${c.slow.toUpperCase()}</div>
+    ${c.tips.map((t) => `<div class="l">→ ${t}</div>`).join("")}`}`;
+  document.querySelectorAll(".card").forEach((x) => x.classList.remove("act"));
+  const cd = document.getElementById("cd" + k); if (cd) cd.classList.add("act");
+}
+
+// ---------------------------------------------------------------- gráficos
+function prep(cv) { const r = devicePixelRatio || 1, w = cv.clientWidth, h = +cv.getAttribute("height");
+  cv.width = w * r; cv.height = h * r; cv.style.height = h + "px"; const x = cv.getContext("2d"); x.setTransform(r, 0, 0, r, 0, 0); return [x, w, h]; }
+function drawCharts(pos) {
+  let [x, w, h] = prep(document.getElementById("cv"));
+  const vmax = Math.max(...S.vr, ...S.vc) * 1.05, vmin = Math.min(...S.vr, ...S.vc) * 0.9;
+  const X = (d) => d / L() * w, Y = (v) => h - 4 - (v - vmin) / (vmax - vmin) * (h - 8);
+  S.corners.forEach((c) => { x.fillStyle = "#ffffff08"; x.fillRect(X(c.start), 0, X(c.end) - X(c.start), h); });
+  [[S.vr, LIME], [S.vc, CYAN]].forEach(([vs, col]) => { x.beginPath(); vs.forEach((v, i) => i ? x.lineTo(X(S.d[i]), Y(v)) : x.moveTo(X(S.d[i]), Y(v)));
+    x.strokeStyle = col; x.lineWidth = 1.6; x.stroke(); });
+  x.fillStyle = "#fff"; x.fillRect(X(pos) - 1, 0, 2, h);
+  [x, w, h] = prep(document.getElementById("cd"));
+  const m = Math.max(0.05, ...S.delta.map(Math.abs)) * 1.1, Yd = (v) => h / 2 - v / m * (h / 2 - 3);
+  x.strokeStyle = "#2C333D"; x.beginPath(); x.moveTo(0, h / 2); x.lineTo(w, h / 2); x.stroke();
+  for (let i = 1; i < S.d.length; i++) {
+    const v = S.delta[i]; x.fillStyle = v > 0 ? RED + "aa" : LIME + "aa";
+    x.fillRect(X(S.d[i - 1]), Math.min(h / 2, Yd(v)), Math.max(1, X(S.d[i]) - X(S.d[i - 1])), Math.abs(Yd(v) - h / 2));
+  }
+  x.fillStyle = "#fff"; x.fillRect(X(pos) - 1, 0, 2, h);
+  const cur = document.getElementById("cur"); if (cur) cur.style.left = (pos / L() * 100) + "%";
+}
+function drawMap(pa, pb) {
+  const cv = document.getElementById("map"); if (!S.x) { cv.style.display = "none"; return; }
+  const [x, w, h] = prep(cv);
+  const minx = Math.min(...S.x), maxx = Math.max(...S.x), miny = Math.min(...S.y), maxy = Math.max(...S.y);
+  const sc = Math.min((w - 24) / (maxx - minx || 1), (h - 24) / (maxy - miny || 1));
+  const ox = (w - (maxx - minx) * sc) / 2, oy = (h - (maxy - miny) * sc) / 2;
+  const P = (i) => [ox + (S.x[i] - minx) * sc, h - oy - (S.y[i] - miny) * sc];
+  const at = (pos) => { const i = Math.min(S.d.length - 1, Math.max(0, Math.round(interp(pos, S.d, S.d.map((_, k) => k))))); return P(i); };
+  x.lineWidth = 7; x.strokeStyle = "#232830"; x.lineJoin = "round"; x.beginPath();
+  S.x.forEach((_, i) => { const [a, b] = P(i); i ? x.lineTo(a, b) : x.moveTo(a, b); }); x.stroke();
+  S.corners.forEach((c) => {                                   // trechos das curvas: vermelho perde, verde ganha
+    if (Math.abs(c.saldo) < 0.03) return;
+    x.strokeStyle = c.saldo > 0 ? RED : LIME; x.lineWidth = 4; x.beginPath(); let f = true;
+    S.d.forEach((d, i) => { if (d < c.start || d > c.end) return; const [a, b] = P(i); f ? x.moveTo(a, b) : x.lineTo(a, b); f = false; }); x.stroke();
+  });
+  S.corners.forEach((c) => { const [a, b] = at(c.apex); x.fillStyle = "#0B0D10"; x.strokeStyle = "#AEB6C2"; x.lineWidth = 1.2;
+    x.beginPath(); x.arc(a, b, 9, 0, 7); x.fill(); x.stroke(); x.fillStyle = "#E8ECF1"; x.font = "bold 10px Barlow,sans-serif";
+    x.textAlign = "center"; x.textBaseline = "middle"; x.fillText(c.label.split(" ")[0].replace("C", ""), a, b + 0.5); });
+  [[pb, CYAN], [pa, LIME]].forEach(([p, col]) => { const [a, b] = at(p); x.fillStyle = col; x.strokeStyle = "#0B0D10"; x.lineWidth = 2;
+    x.beginPath(); x.arc(a, b, 6, 0, 7); x.fill(); x.stroke(); });
+}
+
+// ---------------------------------------------------------------- reprodução
+function lapT(i) { return V[i].currentTime - base[i]; }
+function posNow() { return V.length ? Math.max(0, interp(lapT(0), S.tr, S.d)) : 0; }
+function seekTo(pos) {
+  pos = Math.max(0, Math.min(pos, L() - 0.5));
+  const ta = interp(pos, S.d, S.tr), tb = interp(pos, S.d, S.tc);
+  shown = [{}, {}]; curIdx = -2;
+  V[0].currentTime = base[0] + ta; V[1].currentTime = base[1] + (mode === "pista" ? tb : ta);
+  wall0 = performance.now(); lap0 = ta; frame(true);
+}
+function goCorner(k) { seekTo(S.corners[k].start - 25); if (!playing) play(); }
+function jump(dir) {
+  const p = posNow(), cs = S.corners;
+  let k = dir > 0 ? cs.findIndex((c) => c.start - 25 > p + 3) : -1;
+  if (dir < 0) for (let j = cs.length - 1; j >= 0; j--) if (cs[j].start - 25 < p - 8) { k = j; break; }
+  if (k < 0) k = dir > 0 ? 0 : cs.length - 1;
+  goCorner(k);
+}
+function play(restart) {
+  playing = true; const b = document.getElementById("play"); b.textContent = "❚❚ Pausa"; b.classList.remove("on");
+  V.forEach((v) => { v.playbackRate = rate; v.play().catch(() => {}); });
+  wall0 = performance.now(); lap0 = lapT(0);
+  cancelAnimationFrame(raf); raf = requestAnimationFrame(() => frame());
+}
+function pause() {
+  playing = false; V.forEach((v) => v.pause()); cancelAnimationFrame(raf);
+  const b = document.getElementById("play"); b.textContent = "▶ Play"; b.classList.add("on");
+}
+function frame(once) {
+  const ta = lapT(0), pa = Math.max(0, interp(ta, S.tr, S.d));
+  let tb, pb;
+  if (mode === "pista") {                                       // B segue o mesmo ponto da pista de A
+    tb = interp(pa, S.d, S.tc); pb = pa;
+    if (playing) {
+      const err = (base[1] + tb) - V[1].currentTime;
+      if (Math.abs(err) > 0.35) V[1].currentTime = base[1] + tb;
+      else {
+        const k = Math.min(S.d.length - 1, Math.max(1, Math.round(interp(pa, S.d, S.d.map((_, i) => i)))));
+        const slope = (S.tc[k] - S.tc[k - 1]) / ((S.tr[k] - S.tr[k - 1]) || 1);
+        V[1].playbackRate = Math.min(4, Math.max(0.25, rate * slope + err * 1.5));
+      }
+    }
+  } else { tb = lapT(1); pb = Math.max(0, interp(tb, S.tc, S.d)); }
+  // painel de cada vídeo
+  [[ta, pa, S.vr], [tb, pb, S.vc]].forEach(([t, p, vs], i) => {
+    document.getElementById("lt" + i).textContent = Math.max(0, t).toFixed(2);
+    document.getElementById("sp" + i).textContent = interp(p, S.d, vs).toFixed(0);
+  });
+  // diferença no mesmo ponto da pista
+  const g = interp(pa, S.d, S.tc) - interp(pa, S.d, S.tr), ge = document.getElementById("gap");
+  ge.textContent = `${S.cmp.label} ${sgn(g)} s`; ge.style.color = g > 0.02 ? RED : (g < -0.02 ? LIME : "#E8ECF1");
+  // avisos FREIA / ÁPICE / ACELERA da curva atual, em cada vídeo
+  const k = cornerAt(pa);
+  if (k !== curIdx) { curIdx = k; shown = [{}, {}]; say(k, pa); }
+  [[pa, "ref"], [pb, "cmp"]].forEach(([p, who], i) => {
+    const c = document.getElementById("c" + i); let on = null;
+    if (k >= 0) {
+      const ev = S.corners[k].ev[who];
+      for (const e of ["brake", "apex", "gas"]) {
+        const dm = ev[e === "gas" ? "accel_m" : e + "_m"];
+        if (p >= dm && shown[i][e] === undefined) shown[i][e] = performance.now();
+        if (shown[i][e] !== undefined && performance.now() - shown[i][e] < 900 / rate) on = e;
+      }
+    }
+    if (on) { c.className = "call on " + on; c.querySelector(".arw").textContent = ARW[on]; c.querySelector(".txt").textContent = TXT[on]; }
+    else c.className = "call";
+  });
+  drawCharts(pa); drawMap(pa, pb);
+  if (once || !playing) return;
+  if (ta >= S.ref.time - 0.05 || (mode === "real" && tb >= S.cmp.time - 0.05 && ta >= S.ref.time - 0.05)) { seekTo(0); }
+  raf = requestAnimationFrame(() => frame());
+}
+
+window.addEventListener("message", (e) => {
+  if (e.data && e.data.type === "streamlit:render") {
+    const s = e.data.args.spec;
+    if (JSON.stringify(s) !== JSON.stringify(S)) { S = s; render(); }
+  }
+});
+SL.send("streamlit:componentReady", {apiVersion: 1});
+</script></body></html>

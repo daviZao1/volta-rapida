@@ -16,6 +16,7 @@ from core.compare import combined_best, compare_laps
 from core.sections import corner_comparison, headline
 from core.coach_text import gain_story
 from ui.clip_view import corner_clip
+from ui.cockpit_view import cockpit
 from core.track import corners_for_profile, track_key
 from ui import theme as T
 from ui.components import fmt_date, fmt_lap, html, n
@@ -250,9 +251,17 @@ def render(ctx):
         st.markdown("- " + line)
 
     video = _is_video(ctx)
-    names_t = ["Curva a curva", "Replay", "Telemetria"] if video else ["Telemetria", "Replay", "Curva a curva"]
+    cock = video and cmp_s is None and bool(ctx.extras.get("clip"))
+    names_t = (["Curva a curva"] + (["Cockpit ao vivo"] if cock else []) + ["Replay", "Telemetria"]) if video \
+        else ["Telemetria", "Replay", "Curva a curva"]
     tabs_l = st.tabs(names_t)
     tabs = [tabs_l[names_t.index(k)] for k in ("Telemetria", "Replay", "Curva a curva")]
+    if cock:
+        with tabs_l[names_t.index("Cockpit ao vivo")]:
+            html('<div class="vr-sub">As duas voltas inteiras, lado a lado. No modo <b>Mesmo ponto da pista</b>, '
+                 f'o vídeo da {cmp_label} acompanha a {ref_label} metro a metro: dá para ver exatamente onde cada '
+                 'uma freia, por onde passa e quando acelera. O comentário muda sozinho a cada curva.</div>')
+            cockpit(ctx, comp, corners, ctab, ref_lap, cmp_lap, ref_label, cmp_label)
     cfg_plot = {"displayModeBar": False}
     with tabs[0]:
         comps, names, colors = [comp], [cmp_label], [T.CYAN]
